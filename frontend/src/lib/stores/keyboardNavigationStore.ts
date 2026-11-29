@@ -15,56 +15,114 @@
 
 import { writable, derived, get } from "svelte/store";
 import type { Writable, Readable } from "svelte/store";
-import { tick } from "svelte";
 import type { Notification } from "$lib/api/types";
 import type { NotificationRowComponent } from "$lib/state/types";
 import type { NotificationStore } from "./notificationStore";
 
 /**
+ * A request for the row showing `key` to take DOM focus. `scroll` also scrolls the row into
+ * view; only navigation the user drives (j/k, first/last, opening from a desktop
+ * notification) asks for that, so actions never pull a list the user scrolled away from.
+ */
+export interface PendingFocus {
+	key: string;
+	scroll: boolean;
+}
+
+function notificationKey(notification: Notification): string {
+	return notification.githubId ?? notification.id;
+}
+
+/**
  * Keyboard Navigation Store
- * Manages keyboard focus and navigation
+ * Manages keyboard focus and navigation.
+ *
+ * Focus belongs to a notification, not to a list position. Callers mostly read the index,
+ * but whenever the page's items change (an optimistic removal, the refetch after an undo, a
+ * sync that inserts new rows above) the index is re-derived from the focused notification's
+ * key, so focus stays on the same row instead of landing on whatever row now sits at the old
+ * index while the detail pane highlights the original. Only when the focused notification
+ * leaves the page does the index stay put, letting the row that slid into its place take over.
  */
 export function createKeyboardNavigationStore(notificationStore: NotificationStore) {
-	const keyboardFocusIndex = writable<number | null>(null);
+	const focusIndex = writable<number | null>(null);
+	const focusedKey = writable<string | null>(null);
 	const notificationRowComponents = writable<Array<NotificationRowComponent>>([]);
 	const pendingFocusAction = writable<"first" | "last" | null>(null);
-	// When set, indicates a row should focus itself (used for keyboard/button nav only)
-	const pendingFocusIndex = writable<number | null>(null);
+	const pendingFocus = writable<PendingFocus | null>(null);
+
+	function currentItems(): Notification[] {
+		return get(notificationStore.pageData).items;
+	}
+
+	/**
+	 * The only writer of focusIndex and focusedKey, so the two always describe the same row.
+	 * An index past the end of the list is kept as-is with no key; clearFocusIfNeeded clears it.
+	 */
+	function writeFocus(index: number | null, items: Notification[] = currentItems()): void {
+		const item = index === null ? undefined : items[index];
+		// Key first: subscribers react to the index and may read the key synchronously.
+		focusedKey.set(item ? notificationKey(item) : null);
+		focusIndex.set(index);
+	}
+
+	notificationStore.pageData.subscribe(($pageData) => {
+		const index = get(focusIndex);
+		if (index === null) {
+			return;
+		}
+		const key = get(focusedKey);
+		const keyIndex =
+			key === null ? -1 : $pageData.items.findIndex((item) => notificationKey(item) === key);
+		writeFocus(keyIndex === -1 ? index : keyIndex, $pageData.items);
+	});
+
+	// Writable facade over the index: direct set() callers (view changes, history restore)
+	// keep the key in sync with the row at the index they set.
+	const keyboardFocusIndex: Writable<number | null> = {
+		subscribe: focusIndex.subscribe,
+		set: (index) => writeFocus(index),
+		update: (updater) => writeFocus(updater(get(focusIndex))),
+	};
 
 	// Derived: focused notification
 	const focusedNotification = derived(
-		[keyboardFocusIndex, notificationStore.pageData],
-		([$keyboardFocusIndex, $pageData]) => {
-			if ($keyboardFocusIndex === null) return null;
-			return $pageData.items[$keyboardFocusIndex] ?? null;
+		[focusIndex, notificationStore.pageData],
+		([$focusIndex, $pageData]) => {
+			if ($focusIndex === null) return null;
+			return $pageData.items[$focusIndex] ?? null;
 		}
 	);
 
 	/**
-	 * Clear the pending focus index (called after a row focuses itself)
+	 * Clear a served focus request. With a key, only that request is cleared, so a row that
+	 * focuses itself late cannot drop a newer request meant for another row.
 	 */
-	function consumePendingFocus(): void {
-		pendingFocusIndex.set(null);
+	function consumePendingFocus(key?: string): void {
+		if (key === undefined || get(pendingFocus)?.key === key) {
+			pendingFocus.set(null);
+		}
+	}
+
+	function clampToItems(index: number, items: Notification[]): number {
+		return Math.max(0, Math.min(index, items.length - 1));
 	}
 
 	/**
-	 * Set keyboard focus to a specific index AND focus the DOM element.
+	 * Set keyboard focus to a specific index AND focus the DOM element, scrolling it into view.
 	 * Use this for keyboard/button navigation.
 	 */
 	function focusAt(index: number): boolean {
-		const pageData = get(notificationStore.pageData);
-		const items = pageData.items;
+		const items = currentItems();
 
 		if (items.length === 0) {
-			keyboardFocusIndex.set(null);
+			writeFocus(null, items);
 			return false;
 		}
 
-		const clamped = Math.max(0, Math.min(index, items.length - 1));
-		keyboardFocusIndex.set(clamped);
-
-		// Signal that we want to focus this element
-		pendingFocusIndex.set(clamped);
+		const clamped = clampToItems(index, items);
+		writeFocus(clamped, items);
+		pendingFocus.set({ key: notificationKey(items[clamped]), scroll: true });
 		return true;
 	}
 
@@ -73,16 +131,27 @@ export function createKeyboardNavigationStore(notificationStore: NotificationSto
 	 * Use this for click selection where the browser handles focus.
 	 */
 	function setFocusIndex(index: number): boolean {
-		const pageData = get(notificationStore.pageData);
-		const items = pageData.items;
+		const items = currentItems();
 
 		if (items.length === 0) {
-			keyboardFocusIndex.set(null);
+			writeFocus(null, items);
 			return false;
 		}
 
-		const clamped = Math.max(0, Math.min(index, items.length - 1));
-		keyboardFocusIndex.set(clamped);
+		writeFocus(clampToItems(index, items), items);
+		return true;
+	}
+
+	/**
+	 * Give the focused row DOM focus again without scrolling the list, for example after a
+	 * reading-pane button took it. Does nothing unless `key` is still the focused notification,
+	 * so a restore that runs after an await never overrides where the user has moved since.
+	 */
+	function restoreRowFocus(key: string): boolean {
+		if (get(focusedKey) !== key) {
+			return false;
+		}
+		pendingFocus.set({ key, scroll: false });
 		return true;
 	}
 
@@ -90,7 +159,7 @@ export function createKeyboardNavigationStore(notificationStore: NotificationSto
 	 * Reset keyboard focus
 	 */
 	function resetFocus(): boolean {
-		const currentFocusIndex = get(keyboardFocusIndex);
+		const currentFocusIndex = get(focusIndex);
 
 		// Blur the currently focused row component if any
 		if (currentFocusIndex !== null) {
@@ -106,7 +175,9 @@ export function createKeyboardNavigationStore(notificationStore: NotificationSto
 			}
 		}
 
-		keyboardFocusIndex.set(null);
+		writeFocus(null);
+		// Drop any unserved request so a row mounting later does not take focus or scroll.
+		pendingFocus.set(null);
 		return true;
 	}
 
@@ -114,15 +185,14 @@ export function createKeyboardNavigationStore(notificationStore: NotificationSto
 	 * Clear focus if index is out of bounds
 	 */
 	function clearFocusIfNeeded(): void {
-		const currentFocusIndex = get(keyboardFocusIndex);
-		const pageData = get(notificationStore.pageData);
-		const items = pageData.items;
+		const currentFocusIndex = get(focusIndex);
+		const items = currentItems();
 
 		if (
 			currentFocusIndex !== null &&
 			(currentFocusIndex < 0 || currentFocusIndex >= items.length)
 		) {
-			keyboardFocusIndex.set(null);
+			writeFocus(null, items);
 		}
 	}
 
@@ -133,8 +203,7 @@ export function createKeyboardNavigationStore(notificationStore: NotificationSto
 		const action = get(pendingFocusAction);
 		if (!action) return;
 
-		const pageData = get(notificationStore.pageData);
-		const items = pageData.items;
+		const items = currentItems();
 		if (items.length === 0) return;
 
 		if (action === "first") {
@@ -149,12 +218,14 @@ export function createKeyboardNavigationStore(notificationStore: NotificationSto
 
 	return {
 		// Expose stores
-		keyboardFocusIndex: keyboardFocusIndex as Writable<number | null>,
+		keyboardFocusIndex,
+		/** Key (githubId ?? id) of the focused notification; null when nothing is focused. */
+		keyboardFocusKey: focusedKey as Readable<string | null>,
 		notificationRowComponents: notificationRowComponents as Writable<
 			Array<NotificationRowComponent>
 		>,
 		pendingFocusAction: pendingFocusAction as Writable<"first" | "last" | null>,
-		pendingFocusIndex: pendingFocusIndex as Readable<number | null>,
+		pendingFocus: pendingFocus as Readable<PendingFocus | null>,
 
 		// Derived stores
 		focusedNotification: focusedNotification as Readable<Notification | null>,
@@ -162,6 +233,7 @@ export function createKeyboardNavigationStore(notificationStore: NotificationSto
 		// Actions
 		focusAt,
 		setFocusIndex,
+		restoreRowFocus,
 		resetFocus,
 		clearFocusIfNeeded,
 		executePendingFocusAction,

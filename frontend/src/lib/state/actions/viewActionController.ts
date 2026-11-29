@@ -122,7 +122,7 @@ export function createViewActionController(
 		}
 
 		// SplitMode: list is visible. focusAt triggers the row's existing
-		// scrollIntoViewMinimal via pendingFocusIndex (and DOM-focuses the
+		// scrollIntoViewMinimal via pendingFocus (and DOM-focuses the
 		// row, mirroring click-to-open behavior).
 		keyboardStore.focusAt(index);
 	}
@@ -387,6 +387,10 @@ export function createViewActionController(
 		const latestDetailId = get(detailStore.detailNotificationId);
 		const detailChangedDuringRefresh =
 			latestDetailId !== null && latestDetailId !== currentDetailId;
+		// If focus moved while the refresh ran (the user pressed j/k, or the keyboard store
+		// followed the focused notification to its new row), it is already where it should be;
+		// restoring the pre-refresh row would undo the user's move.
+		const focusMovedDuringRefresh = get(keyboardStore.keyboardFocusIndex) !== currentFocusIndex;
 
 		if (detailChangedDuringRefresh) {
 			const newDetailIndex = refreshedItems.findIndex(
@@ -397,6 +401,8 @@ export function createViewActionController(
 			} else {
 				keyboardStore.resetFocus();
 			}
+		} else if (focusMovedDuringRefresh) {
+			// Leave it.
 		} else if (refreshedFocusIndex !== -1) {
 			keyboardStore.setFocusIndex(refreshedFocusIndex);
 		} else if (focusedNotificationId !== null) {

@@ -437,6 +437,33 @@ describe("ViewActionController", () => {
 			expect(keyboardStore.setFocusIndex).toHaveBeenCalled();
 		});
 
+		it("does not pull focus back when it moved during the refresh", async () => {
+			vi.mocked(fetchViews).mockResolvedValue([]);
+			paginationStore.page.set(1);
+			(uiStore.splitModeEnabled as any).set(false);
+			(detailStore.detailOpen as any).set(false);
+			notificationStore.pageData.set({
+				items: [
+					{ id: "1", githubId: "gh-1" },
+					{ id: "2", githubId: "gh-2" },
+				],
+				total: 2,
+				page: 1,
+				pageSize: 50,
+			} as any);
+			keyboardStore.keyboardFocusIndex.set(0);
+			// The user presses j while the refresh is in flight.
+			vi.spyOn(sharedHelpers, "refresh").mockImplementation(async () => {
+				keyboardStore.focusAt(1);
+			});
+
+			await controller.handleSyncNewNotifications();
+			await tick();
+
+			expect(get(keyboardStore.keyboardFocusIndex)).toBe(1);
+			expect(keyboardStore.setFocusIndex).not.toHaveBeenCalled();
+		});
+
 		it("focuses the new detail when detail changed during refresh (desktop-notif mid-sync)", async () => {
 			// Simulates: handleSyncNewNotifications starts with detail open on
 			// gh-A in SplitMode (so the refresh path runs on page 1), then
@@ -555,7 +582,7 @@ describe("ViewActionController", () => {
 		});
 
 		it("calls focusAt with the matched index in SplitMode", () => {
-			// focusAt routes through pendingFocusIndex → row scrollIntoViewMinimal.
+			// focusAt routes through pendingFocus → row scrollIntoViewMinimal.
 			notificationStore.pageData.set({
 				items: [
 					{ id: "1", githubId: "gh-1" },

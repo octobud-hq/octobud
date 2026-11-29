@@ -45,13 +45,8 @@
 	const { hoverActionsEnabled } = getNotificationSettingsStore();
 
 	// Extract stores for reactivity
-	const {
-		pageData,
-		splitModeEnabled,
-		pendingFocusIndex,
-		keyboardFocusIndex,
-		savedListScrollPosition,
-	} = pageController.stores;
+	const { splitModeEnabled, pendingFocus, keyboardFocusKey, savedListScrollPosition } =
+		pageController.stores;
 
 	export let notification: Notification;
 	export let selectionEnabled = false;
@@ -134,23 +129,30 @@
 	$: statusBarColor = getStatusBarColor(notification.isRead);
 	$: reasonLabel = normalizeReason(notification.reason);
 
-	// Compute this row's index in the list
-	$: myIndex = $pageData.items.findIndex(
-		(item) =>
-			(item.githubId && item.githubId === notification.githubId) || item.id === notification.id
-	);
+	// Keyboard focus and focus requests are keyed by notification, never by list position,
+	// so a row only reacts to requests meant for its own notification.
+	$: notificationKey = notification.githubId ?? notification.id;
 
 	// Visual focus indicator (used for border highlight in SingleMode)
-	$: hasKeyboardFocus = $keyboardFocusIndex === myIndex && myIndex !== -1;
+	$: hasKeyboardFocus = $keyboardFocusKey !== null && $keyboardFocusKey === notificationKey;
 
-	// When pendingFocusIndex matches this row, focus the element (for keyboard/button nav only)
-	$: {
-		if ($pendingFocusIndex === myIndex && myIndex !== -1 && rootElement) {
-			void tick().then(() => {
-				focus();
-				pageController.actions.consumePendingFocus();
-			});
-		}
+	// When a focus request targets this row, take DOM focus. Only keyboard navigation asks to
+	// scroll the row into view; restores after an action keep the list where the user left it.
+	// A request is only honored while this row still has keyboard focus: one left unserved while
+	// the list was unmounted (single mode with the detail open) must not grab focus or scroll
+	// after focus was reset or moved elsewhere.
+	$: if ($pendingFocus && $pendingFocus.key === notificationKey && rootElement) {
+		const request = $pendingFocus;
+		void tick().then(() => {
+			if ($keyboardFocusKey === request.key) {
+				if (request.scroll) {
+					focus();
+				} else {
+					rootElement?.focus({ preventScroll: true });
+				}
+			}
+			pageController.actions.consumePendingFocus(request.key);
+		});
 	}
 
 	// Note: Prefer extracted fields (subjectMerged, subjectState, etc.) over parsing subjectRaw

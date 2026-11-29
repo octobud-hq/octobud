@@ -18,8 +18,6 @@ package server
 
 import (
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -36,6 +34,18 @@ type Config struct {
 
 	// CORSOrigins is a list of allowed CORS origins. If empty, defaults to localhost origins.
 	CORSOrigins []string
+
+	// AllowedHosts are extra names accepted in the Host header, on top of IP literals,
+	// localhost, *.localhost and the names in the system hosts file. A leading dot
+	// (".example.com") accepts the domain and all of its subdomains.
+	AllowedHosts []string
+
+	// HostsFile overrides the hosts file consulted for allowed names. Empty means the
+	// platform's hosts file (/etc/hosts).
+	HostsFile string
+
+	// Logf receives a line for blocked requests (throttled); nil discards them.
+	Logf func(format string, args ...any)
 }
 
 // DefaultConfig returns a Config with sensible defaults for local development.
@@ -61,6 +71,15 @@ func NewRouter(cfg Config) chi.Router {
 
 	// Security middleware
 	router.Use(helpers.SecurityHeadersMiddleware)
+	// Reject unknown Host names (DNS rebinding) before doing any work. Runs after the security
+	// headers so the rejection is still served with nosniff.
+	router.Use(
+		newHostGuard(
+			cfg.AllowedHosts,
+			cfg.HostsFile,
+			throttleLogf(cfg.Logf, 10*time.Second),
+		).middleware,
+	)
 	router.Use(helpers.BodyLimitMiddleware(helpers.DefaultMaxBodySize))
 
 	// CORS
@@ -76,6 +95,9 @@ func NewRouter(cfg Config) chi.Router {
 		AllowCredentials: true,
 		MaxAge:           300,
 	}).Handler)
+
+	// Reject state-changing requests sent by pages on other sites (CSRF).
+	router.Use(crossOriginGuard(throttleLogf(cfg.Logf, 10*time.Second)))
 
 	// Health check
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -99,30 +121,4 @@ func NewHTTPServer(addr string, handler http.Handler) *http.Server {
 		WriteTimeout: 15 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
-}
-
-// ParseCORSOrigins parses a comma-separated list of CORS origins from a string.
-// Returns default localhost origins if the input is empty.
-func ParseCORSOrigins(origins string) []string {
-	if origins == "" {
-		return []string{
-			"http://localhost:5173", // Frontend dev server
-			"http://localhost:8808", // Default production port
-			"http://localhost:8080", // Backend dev mode
-		}
-	}
-
-	var result []string
-	for _, origin := range strings.Split(origins, ",") {
-		origin = strings.TrimSpace(origin)
-		if origin != "" {
-			result = append(result, origin)
-		}
-	}
-	return result
-}
-
-// CORSOriginsFromEnv returns CORS origins from the CORS_ALLOWED_ORIGINS environment variable.
-func CORSOriginsFromEnv() []string {
-	return ParseCORSOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
 }

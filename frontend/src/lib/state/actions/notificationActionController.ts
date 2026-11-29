@@ -70,7 +70,7 @@ export function createNotificationActionController(
 	 *  so sidebar tag counts stay in sync with read-state changes. */
 	refreshTagCounts: () => Promise<void>
 ): NotificationActions {
-	const { notificationStore, paginationStore, detailStore, selectionStore, keyboardStore } = stores;
+	const { notificationStore } = stores;
 
 	/**
 	 * Unified action handler wrapper
@@ -142,25 +142,6 @@ export function createNotificationActionController(
 			// Use store notification if available, otherwise fall back to passed notification
 			const currentNotification = notificationFromStore ?? notification;
 
-			// Check if notification is in current page
-			let currentIndex = pageData.items.findIndex(
-				(item) => (item.githubId && item.githubId === key) || item.id === currentNotification.id
-			);
-
-			// If not found in current page, check if it's in the detail view
-			// (notification might be on a different page but detail is still open)
-			if (currentIndex === -1) {
-				const detailId = get(detailStore.detailNotificationId);
-				if (detailId === key) {
-					// Notification is in detail view but not in current page
-					// Use -1 to indicate it's not in current page, but we still need to handle detail
-					currentIndex = -1;
-				}
-			}
-
-			// Capture focus state BEFORE any async operations
-			const capturedFocusIndex = get(keyboardStore.keyboardFocusIndex);
-
 			// Get action hints from the current notification (single source of truth)
 			// Prefer pageData item if it exists (most fresh), otherwise use store notification
 			const pageItem = pageData.items.find((item) => (item.githubId ?? item.id) === key);
@@ -196,10 +177,8 @@ export function createNotificationActionController(
 			// Pass the currentNotification from store (single source of truth) instead of the passed notification
 			await optimisticUpdateHelpers.handlePostAction({
 				notification: currentNotification,
-				currentIndex,
 				willBeRemoved,
 				updated,
-				capturedFocusIndex,
 				shouldCloseDetailInSingleMode,
 				shouldRemoveFromSelection,
 			});
