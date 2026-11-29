@@ -70,10 +70,8 @@ export interface OptimisticUpdateHelpers {
 	) => OptimisticUpdateState;
 	handlePostAction: (params: {
 		notification: Notification;
-		currentIndex: number;
 		willBeRemoved: boolean;
 		updated?: Notification;
-		capturedFocusIndex?: number | null;
 		shouldCloseDetailInSingleMode?: boolean;
 		shouldRemoveFromSelection?: boolean;
 	}) => Promise<void>;
@@ -91,23 +89,6 @@ interface StoreCollection {
 /**
  * Create optimistic update helpers
  */
-/**
- * Keyboard focus index after removing an item that is NOT the focused one. Items after
- * the removed row shift up by one, so a focus index past the removed row must move with
- * its notification; a focus index before it is unaffected. Returns null when the focus
- * index does not need to change (including when the removed row is the focused one,
- * which calculateNextItemAfterRemoval handles).
- */
-export function shiftedFocusIndexAfterRemoval(
-	removedIndex: number,
-	focusIndex: number | null
-): number | null {
-	if (focusIndex === null || removedIndex < 0 || removedIndex >= focusIndex) {
-		return null;
-	}
-	return focusIndex - 1;
-}
-
 export function createOptimisticUpdateHelpers(
 	stores: StoreCollection,
 	options: ControllerOptions,
@@ -246,19 +227,15 @@ export function createOptimisticUpdateHelpers(
 	 */
 	async function handlePostAction(params: {
 		notification: Notification;
-		currentIndex: number;
 		willBeRemoved: boolean;
 		updated?: Notification;
-		capturedFocusIndex?: number | null;
 		shouldCloseDetailInSingleMode?: boolean;
 		shouldRemoveFromSelection?: boolean;
 	}): Promise<void> {
 		const {
 			notification,
-			currentIndex,
 			willBeRemoved,
 			updated,
-			capturedFocusIndex,
 			shouldCloseDetailInSingleMode = false,
 			shouldRemoveFromSelection = false,
 		} = params;
@@ -286,15 +263,20 @@ export function createOptimisticUpdateHelpers(
 		const notificationWithHints = pageItem?.actionHints ? pageItem : currentNotification;
 		const dismissedOn = notificationWithHints.actionHints?.dismissedOn ?? [];
 
-		// Capture state BEFORE any optimistic updates for potential rollback
+		// Capture state BEFORE any optimistic updates for potential rollback. Read it now, after
+		// the action's API call, not before it: while that call was in flight the list may have
+		// refreshed and the user may have moved focus, and a snapshot from before would move
+		// focus off whatever they chose.
+		const currentIndex = pageData.items.findIndex((item) => (item.githubId ?? item.id) === key);
 		const currentPage = get(paginationStore.page);
 		const pageSize = get(paginationStore.pageSize);
 		const currentTotal = get(paginationStore.total);
 		const detailId = get(detailStore.detailNotificationId);
-		const focusIndex = capturedFocusIndex ?? get(keyboardStore.keyboardFocusIndex);
+		const focusIndex = get(keyboardStore.keyboardFocusIndex);
+		const previousFocusKey = get(keyboardStore.keyboardFocusKey);
 		const isInSplitMode = get(uiStore.splitModeEnabled);
 		const wasViewingDismissedItem = detailId === key;
-		const affectsFocusedItem = focusIndex !== null && focusIndex === currentIndex;
+		const affectsFocusedItem = previousFocusKey === key;
 
 		// Create snapshot for rollback using currentNotification from store
 		const rollbackState = createOptimisticUpdateState(
@@ -396,17 +378,10 @@ export function createOptimisticUpdateHelpers(
 						// Wait for focus to be applied before refresh
 						await tick();
 					}
-				} else {
-					// A row above the focused one was dismissed (e.g. via its hover actions).
-					// Keep the keyboard focus on the same notification, whose index just dropped
-					// by one; otherwise the index silently points at the row that slid into its
-					// place while the original row still holds DOM focus.
-					const shifted = shiftedFocusIndexAfterRemoval(currentIndex, focusIndex);
-					if (shifted !== null) {
-						keyboardStore.focusAt(shifted);
-						await tick();
-					}
 				}
+				// When another row was dismissed (e.g. via its hover actions) there is nothing to do:
+				// keyboard focus follows its notification by key, so it stays on the same row and the
+				// list keeps the user's scroll position.
 
 				// 7. Now refresh in background to get authoritative state
 				// onRefresh() invalidates all load functions including view counts, so we don't need onRefreshViewCounts()
@@ -415,8 +390,11 @@ export function createOptimisticUpdateHelpers(
 				paginationStore.setLoading(false);
 				await tick();
 
-				// 8. After refresh, re-validate and set focus
-				// Only re-set focus if we handled it optimistically (affectsFocusedItem || wasViewingDismissedItem)
+				// 8. After refresh, re-validate focus. Only needed if we moved it optimistically
+				// (affectsFocusedItem || wasViewingDismissedItem). Focus follows notifications by key, so
+				// the refresh cannot move it onto another row; re-applying the pre-refresh target here
+				// would only undo wherever the user navigated while the refresh was in flight. What is
+				// left is the move to the previous page and an emptied page.
 				if (affectsFocusedItem || wasViewingDismissedItem) {
 					const refreshedPageData = get(notificationStore.pageData);
 					const refreshedItems = refreshedPageData.items;
@@ -436,30 +414,7 @@ export function createOptimisticUpdateHelpers(
 								}
 							}
 						}
-					} else if (nextItemInfo.targetIndex !== null && refreshedItems.length > 0) {
-						// Re-validate focus after refresh - ensure target index is still valid
-						const validTargetIndex = Math.min(nextItemInfo.targetIndex, refreshedItems.length - 1);
-						keyboardStore.focusAt(validTargetIndex);
-						await tick();
-
-						// If in split mode and we opened detail optimistically, ensure it's still open
-						if (isInSplitMode && wasViewingDismissedItem && actualTargetNotification) {
-							const targetNotificationId =
-								actualTargetNotification.githubId ?? actualTargetNotification.id;
-							// Check if the target notification is still in the refreshed list
-							const stillInList = refreshedItems.some(
-								(item) => (item.githubId ?? item.id) === targetNotificationId
-							);
-							if (stillInList && targetNotificationId) {
-								// Re-open detail to ensure it's synced
-								detailStore.openDetail(targetNotificationId);
-							}
-						}
-					} else if (
-						nextItemInfo.targetIndex !== null &&
-						refreshedItems.length === 0 &&
-						!paginationInfo.shouldNavigateToPreviousPage
-					) {
+					} else if (nextItemInfo.targetIndex !== null && refreshedItems.length === 0) {
 						// Page became empty after refresh, reset focus
 						keyboardStore.resetFocus();
 					}
@@ -493,10 +448,12 @@ export function createOptimisticUpdateHelpers(
 					// Refresh page data and view counts
 					await options.onRefreshViewCounts?.();
 
-					// Restore keyboard focus if this item was focused
+					// Hand DOM focus back to the row (a reading-pane button may hold it) without
+					// scrolling, since the user may have scrolled the list away from it. If they moved
+					// focus to another notification while the refresh ran, this leaves it alone.
 					if (affectsFocusedItem) {
 						await tick();
-						keyboardStore.focusAt(focusIndex ?? 0);
+						keyboardStore.restoreRowFocus(key);
 					}
 				}
 			}
@@ -534,10 +491,22 @@ export function createOptimisticUpdateHelpers(
 					}
 				}
 
-				if (rollbackState.previousFocusIndex !== null) {
-					keyboardStore.focusAt(rollbackState.previousFocusIndex);
-				} else {
-					keyboardStore.resetFocus();
+				// Only undo a focus move we made. When another row was dismissed, focus never left
+				// its notification (it follows by key through the restore), and re-focusing would
+				// scroll a list the user may have scrolled away. Restore by key, not by the old
+				// index: restoreNotification appends the row, so the old index now names another.
+				if (affectsFocusedItem || wasViewingDismissedItem) {
+					const restoredIndex =
+						previousFocusKey === null
+							? -1
+							: get(notificationStore.pageData).items.findIndex(
+									(item) => (item.githubId ?? item.id) === previousFocusKey
+								);
+					if (restoredIndex !== -1) {
+						keyboardStore.focusAt(restoredIndex);
+					} else {
+						keyboardStore.resetFocus();
+					}
 				}
 			}
 

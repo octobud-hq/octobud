@@ -14,52 +14,57 @@
 	// You should have received a copy of the GNU Affero General Public License
 	// along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+	// Previous/next page chevrons for the list header. Styled like the reading pane's
+	// previous/next notification buttons (DetailActionBar) so the two read as one control family.
 	export let page: number;
 	export let totalPages: number;
 	export let onPrevious: () => void = () => {};
 	export let onNext: () => void = () => {};
+
+	const buttonClass =
+		"flex h-8 w-8 items-center justify-center rounded-md text-gray-600 dark:text-gray-400 transition cursor-pointer hover:text-gray-800 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 disabled:cursor-default disabled:opacity-30 disabled:hover:text-gray-600 dark:disabled:hover:text-gray-400";
 </script>
 
-<div class="flex items-center gap-1.5">
-	<!-- Previous button -->
+<div class="flex items-center gap-1" role="group" aria-label="Pagination">
 	<button
-		class="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-300 dark:border-gray-800 bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-200 transition hover:border-gray-400 dark:hover:border-gray-700 hover:bg-gray-200 dark:hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-gray-300 dark:disabled:hover:border-gray-800 disabled:hover:bg-gray-100 dark:disabled:hover:bg-gray-900 cursor-pointer"
+		class={buttonClass}
 		type="button"
 		on:click={onPrevious}
 		disabled={page <= 1}
 		aria-label="Previous page"
+		title="Previous page ([)"
 	>
 		<svg
-			width="16"
-			height="16"
+			class="h-4 w-4"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
 			stroke-width="2"
 			stroke-linecap="round"
 			stroke-linejoin="round"
+			aria-hidden="true"
 		>
 			<polyline points="15 18 9 12 15 6"></polyline>
 		</svg>
 	</button>
 
-	<!-- Next button -->
 	<button
-		class="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-300 dark:border-gray-800 bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-200 transition hover:border-gray-400 dark:hover:border-gray-700 hover:bg-gray-200 dark:hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-gray-300 dark:disabled:hover:border-gray-800 disabled:hover:bg-gray-100 dark:disabled:hover:bg-gray-900 cursor-pointer"
+		class={buttonClass}
 		type="button"
 		on:click={onNext}
 		disabled={page >= totalPages}
 		aria-label="Next page"
+		title="Next page (])"
 	>
 		<svg
-			width="16"
-			height="16"
+			class="h-4 w-4"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
 			stroke-width="2"
 			stroke-linecap="round"
 			stroke-linejoin="round"
+			aria-hidden="true"
 		>
 			<polyline points="9 18 15 12 9 6"></polyline>
 		</svg>

@@ -25,6 +25,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +33,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -72,21 +74,35 @@ const indexHTML = "index.html"
 
 // appConfig holds the parsed command-line configuration.
 type appConfig struct {
-	port        int
-	dataDir     string
-	noOpen      bool
-	frontendURL string // URL to open in browser (defaults to http://localhost:<port>)
+	host         string // listen host; server.DefaultListenHost keeps Octobud off the network
+	port         int
+	allowedHosts []string // extra Host header names to accept (--allowed-hosts)
+	dataDir      string
+	noOpen       bool
+	frontendURL  string // URL to open in browser (defaults to http://localhost:<port>)
 }
 
 func main() {
 	// Parse command-line flags
+	host := flag.String(
+		"host",
+		server.DefaultListenHost,
+		"Address to listen on. The default accepts connections from this machine only; "+
+			"0.0.0.0 also accepts them from other devices on your network",
+	)
 	port := flag.Int("port", 8808, "Port to listen on")
+	allowedHosts := flag.String(
+		"allowed-hosts",
+		"",
+		"Comma-separated extra hostnames to serve; *.example.com or .example.com also covers subdomains "+
+			"(localhost, *.localhost and names in your hosts file always work)",
+	)
 	dataDir := flag.String("data-dir", "", "Data directory (default: platform-specific)")
 	noOpen := flag.Bool("no-open", false, "Don't open browser on startup")
 	frontendURL := flag.String(
 		"frontend-url",
 		"",
-		"Frontend URL for tray/browser (default: http://localhost:<port>)",
+		"Frontend URL for tray/browser (default: http://localhost:<port>, or the --host address if it is a specific one)",
 	)
 	showVersion := flag.Bool("version", false, "Show version and exit")
 	flag.Parse()
@@ -126,17 +142,22 @@ func main() {
 	// Write to both file and stdout
 	log.SetOutput(io.MultiWriter(os.Stdout, logWriter))
 
-	// Default frontend URL to localhost:<port>
+	listenHost := server.NormalizeListenHost(*host)
+
+	// Default the frontend URL to where this machine reaches the server: localhost, unless
+	// --host names one specific non-loopback address, which is then the only thing listening.
 	fURL := *frontendURL
 	if fURL == "" {
-		fURL = fmt.Sprintf("http://localhost:%d", *port)
+		fURL = server.LocalURL(listenHost, *port)
 	}
 
 	cfg := appConfig{
-		port:        *port,
-		dataDir:     *dataDir,
-		noOpen:      *noOpen,
-		frontendURL: fURL,
+		host:         listenHost,
+		port:         *port,
+		allowedHosts: splitList(*allowedHosts),
+		dataDir:      *dataDir,
+		noOpen:       *noOpen,
+		frontendURL:  fURL,
 	}
 
 	// Create a logger for tray operations that writes to both console and logfile
@@ -336,7 +357,10 @@ func runServer(cfg appConfig, trayApp *tray.Tray, logWriter *lumberjack.Logger) 
 	}
 
 	// Set up router with standard middleware
-	router := server.NewRouter(server.DefaultConfig())
+	serverCfg := server.DefaultConfig()
+	serverCfg.AllowedHosts = serverAllowedHosts(cfg)
+	serverCfg.Logf = log.Printf
+	router := server.NewRouter(serverCfg)
 
 	// API routes
 	router.Route("/api", apiHandler.RegisterAllRoutes)
@@ -349,20 +373,36 @@ func runServer(cfg appConfig, trayApp *tray.Tray, logWriter *lumberjack.Logger) 
 	serveStaticFiles(router, frontendFS)
 
 	// Start server
-	addr := fmt.Sprintf(":%d", cfg.port)
+	addr := net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port))
+	listeners, err := server.Listen(ctx, cfg.host, cfg.port, log.Printf)
+	if err != nil {
+		log.Fatalf("Failed to listen on %s: %v", addr, err)
+	}
 	httpServer := server.NewHTTPServer(addr, router)
 
-	// Start server in goroutine
-	serverErr := make(chan error, 1)
-	go func() {
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			serverErr <- err
-		}
-		close(serverErr)
-	}()
+	// Serve each listener in its own goroutine
+	serverErr := make(chan error, len(listeners))
+	for _, listener := range listeners {
+		go func() {
+			if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+				serverErr <- err
+			}
+		}()
+	}
+
+	if !server.IsLoopbackHost(cfg.host) {
+		fmt.Println()
+		fmt.Printf(
+			"     ⚠️  Listening on %s: other devices on your network can reach Octobud.\n",
+			addr,
+		)
+		fmt.Println(
+			"        Octobud has no login, so anyone who can connect can read and change your notifications.",
+		)
+	}
 
 	fmt.Println()
-	fmt.Printf("     API: http://localhost:%d\n", cfg.port)
+	fmt.Printf("     API: %s\n", server.LocalURL(cfg.host, cfg.port))
 	fmt.Printf("     Frontend: %s\n", cfg.frontendURL)
 	fmt.Println()
 	fmt.Println("Press Ctrl+C to stop (or use menu bar icon to quit).")
@@ -440,6 +480,31 @@ func runServer(cfg appConfig, trayApp *tray.Tray, logWriter *lumberjack.Logger) 
 	}
 
 	fmt.Println("Goodbye!")
+}
+
+// serverAllowedHosts lists the Host header names to serve besides the built-in ones: the
+// --allowed-hosts entries, the --frontend-url host (the menu bar app calls the API through it),
+// and --host itself when it is a name.
+func serverAllowedHosts(cfg appConfig) []string {
+	hosts := append([]string{}, cfg.allowedHosts...)
+	if parsed, err := url.Parse(cfg.frontendURL); err == nil && parsed.Hostname() != "" {
+		hosts = append(hosts, parsed.Hostname())
+	}
+	if cfg.host != "" {
+		hosts = append(hosts, cfg.host)
+	}
+	return hosts
+}
+
+// splitList splits a comma-separated flag value, dropping empty entries.
+func splitList(value string) []string {
+	var items []string
+	for item := range strings.SplitSeq(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }
 
 // runMigrations runs database migrations using goose.

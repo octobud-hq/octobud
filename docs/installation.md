@@ -64,10 +64,16 @@ When running from the command line:
 
 ```bash
 ./bin/octobud --help
-  -port int        Port to listen on (default 8808)
-  -data-dir string Data directory (default: platform-specific)
-  -no-open         Don't open browser on startup
-  -version         Show version and exit
+  -port int              Port to listen on (default 8808)
+  -host string           Address to listen on (default "localhost": this machine only;
+                         0.0.0.0 also accepts connections from other devices on your network)
+  -allowed-hosts string  Comma-separated extra hostnames to serve; *.example.com covers
+                         subdomains (localhost, *.localhost and hosts-file names always work)
+  -frontend-url string   URL the menu bar app and browser open (default http://localhost:<port>,
+                         or the -host address when it is a specific one)
+  -data-dir string       Data directory (default: platform-specific)
+  -no-open               Don't open browser on startup
+  -version               Show version and exit
 ```
 
 ### Data Directory
@@ -124,9 +130,21 @@ After installation, you can access Octobud through the Octobud menu bar item or 
 
 - `http://localhost:8808` - Default access URL
 
-The app runs locally on your machine - it's not accessible from other devices on your network by default.
+The app runs locally on your machine and only accepts connections from it, so other devices on your network cannot reach it.
 
 Octobud is configured to start automatically on login. You can manage this in **System Settings > General > Login Items**.
+
+#### Custom hostnames
+
+Besides `localhost` and `127.0.0.1`, Octobud answers to any `*.localhost` name, such as `http://octobud.localhost:8808`. Browsers resolve these names to your machine without any setup.
+
+To use a different name, map it in your hosts file, for example by adding `127.0.0.1 octobud.test` to `/etc/hosts`. Octobud picks up names from the hosts file automatically, without a restart. Names that resolve some other way, such as through a local DNS server or a reverse proxy, must be listed with `--allowed-hosts` (comma-separated; `*.example.com` also covers its subdomains). Requests for any other name are rejected: that is what stops websites from reaching Octobud through DNS rebinding.
+
+Avoid names ending in `.local` on macOS. That suffix is reserved for Bonjour, and lookups for it can be slow.
+
+#### Access from other devices
+
+To reach Octobud from another device, such as your phone, start it from the command line with `--host 0.0.0.0` and open `http://<your computer's IP address>:8808`. Octobud has no login, so anyone on the same network can then read and change your notifications. Only do this on a network you trust.
 
 ## Operations
 

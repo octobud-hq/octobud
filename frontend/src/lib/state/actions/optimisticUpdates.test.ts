@@ -13,9 +13,17 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { describe, it, expect } from "vitest";
-import { shiftedFocusIndexAfterRemoval } from "./optimisticUpdates";
-import type { Notification } from "$lib/api/types";
+import { describe, it, expect, vi } from "vitest";
+import { get, writable } from "svelte/store";
+import { createOptimisticUpdateHelpers } from "./optimisticUpdates";
+import type { SharedHelpers } from "./sharedHelpers";
+import { createNotificationStore } from "../../stores/notificationStore";
+import { createPaginationStore } from "../../stores/paginationStore";
+import { createDetailViewStore } from "../../stores/detailViewStore";
+import { createSelectionStore } from "../../stores/selectionStore";
+import { createKeyboardNavigationStore } from "../../stores/keyboardNavigationStore";
+import type { UIStore } from "../../stores/uiStateStore";
+import type { Notification, NotificationPage } from "$lib/api/types";
 
 // Extract the pure calculation functions for testing
 // These match the logic in optimisticUpdates.ts
@@ -341,20 +349,184 @@ describe("Optimistic Update Helpers", () => {
 		});
 	});
 
-	describe("shiftedFocusIndexAfterRemoval", () => {
-		it("moves the focus index down when a row above it is removed", () => {
-			expect(shiftedFocusIndexAfterRemoval(0, 2)).toBe(1);
-			expect(shiftedFocusIndexAfterRemoval(1, 2)).toBe(1);
+	describe("handlePostAction keyboard focus", () => {
+		function makeNotification(n: number): Notification {
+			return {
+				id: String(n),
+				githubId: `gh-${n}`,
+				repoFullName: "owner/repo",
+				reason: "review_requested",
+				subjectTitle: `Notification ${n}`,
+				subjectType: "PullRequest",
+				subjectUrl: `https://github.com/owner/repo/pull/${n}`,
+				updatedAt: "2024-01-15T10:00:00Z",
+				isRead: false,
+				archived: false,
+				muted: false,
+				starred: false,
+				filtered: false,
+				snoozedUntil: null,
+				tags: [],
+				labels: [],
+				viewIds: [],
+				actionHints: { dismissedOn: ["archive"] },
+			} as Notification;
+		}
+
+		function pageOf(items: Notification[]): NotificationPage {
+			return { items, total: items.length, page: 1, pageSize: 50 };
+		}
+
+		/**
+		 * Real stores wired the way the page controller wires them, in split mode. `server`
+		 * holds what the next refresh returns; `duringRefresh` simulates the user acting while
+		 * the refresh is in flight.
+		 */
+		function setup(count: number) {
+			const items = Array.from({ length: count }, (_, i) => makeNotification(i + 1));
+			const notificationStore = createNotificationStore(pageOf(items));
+			const paginationStore = createPaginationStore(1, pageOf(items));
+			const detailStore = createDetailViewStore(notificationStore);
+			const selectionStore = createSelectionStore(notificationStore);
+			const keyboardStore = createKeyboardNavigationStore(notificationStore);
+			const uiStore = { splitModeEnabled: writable(true) } as unknown as UIStore;
+
+			const harness = {
+				items,
+				notificationStore,
+				detailStore,
+				keyboardStore,
+				server: items,
+				duringRefresh: () => {},
+			};
+			const refresh = async () => {
+				notificationStore.setPageData(pageOf(harness.server));
+				harness.duringRefresh();
+			};
+			const sharedHelpers = {
+				updateUrlWithDetailId: vi.fn(async () => {}),
+				updateUrlWithoutDetailId: vi.fn(async () => {}),
+			} as unknown as SharedHelpers;
+			const helpers = createOptimisticUpdateHelpers(
+				{ notificationStore, paginationStore, detailStore, selectionStore, keyboardStore, uiStore },
+				{ onRefresh: refresh, onRefreshViewCounts: refresh },
+				sharedHelpers
+			);
+
+			/** Focus and open a row the way clicking it does. */
+			function select(index: number) {
+				keyboardStore.setFocusIndex(index);
+				detailStore.openDetail(items[index].githubId!);
+			}
+
+			/** The archive path for a row, as handleAction calls it. */
+			function archive(index: number) {
+				harness.server = harness.server.filter((n) => n !== items[index]);
+				return helpers.handlePostAction({
+					notification: items[index],
+					willBeRemoved: true,
+					shouldRemoveFromSelection: true,
+				});
+			}
+
+			return { ...harness, harness, helpers, select, archive, sharedHelpers };
+		}
+
+		it("keeps focus on its notification, without scrolling, when a row above is dismissed", async () => {
+			const t = setup(5);
+			t.select(3);
+
+			await t.archive(0);
+
+			expect(get(t.keyboardStore.keyboardFocusKey)).toBe("gh-4");
+			expect(get(t.keyboardStore.keyboardFocusIndex)).toBe(2);
+			expect(get(t.detailStore.detailNotificationId)).toBe("gh-4");
+			// No focus request means the row never calls scrollIntoView: the list stays put.
+			expect(get(t.keyboardStore.pendingFocus)).toBeNull();
 		});
 
-		it("leaves the focus index alone when the removed row is at or after it", () => {
-			expect(shiftedFocusIndexAfterRemoval(2, 2)).toBeNull();
-			expect(shiftedFocusIndexAfterRemoval(3, 2)).toBeNull();
+		it("keeps focus and detail on the same notification after undoing an archive", async () => {
+			const t = setup(4);
+			t.select(1);
+
+			await t.archive(1);
+			expect(get(t.keyboardStore.keyboardFocusKey)).toBe("gh-3");
+			expect(get(t.detailStore.detailNotificationId)).toBe("gh-3");
+
+			// Undo restores the row and refetches the page.
+			t.notificationStore.setPageData(pageOf(t.items));
+
+			expect(get(t.keyboardStore.keyboardFocusKey)).toBe("gh-3");
+			expect(get(t.keyboardStore.keyboardFocusIndex)).toBe(2);
+			expect(get(t.detailStore.detailNotificationId)).toBe("gh-3");
 		});
 
-		it("does nothing without focus or when the removed row is not on the page", () => {
-			expect(shiftedFocusIndexAfterRemoval(0, null)).toBeNull();
-			expect(shiftedFocusIndexAfterRemoval(-1, 2)).toBeNull();
+		it("does not pull focus back if the user moves on while the refresh is in flight", async () => {
+			const t = setup(4);
+			t.select(1);
+			t.harness.duringRefresh = () => {
+				// The user presses j: focus and detail move to the next row.
+				t.keyboardStore.focusAt(2);
+				t.detailStore.openDetail("gh-4");
+			};
+
+			await t.archive(1);
+
+			expect(get(t.keyboardStore.keyboardFocusKey)).toBe("gh-4");
+			expect(get(t.detailStore.detailNotificationId)).toBe("gh-4");
+		});
+
+		it("restores DOM focus to the acted-on row without scrolling after an in-place update", async () => {
+			const t = setup(3);
+			t.select(1);
+
+			await t.helpers.handlePostAction({
+				notification: t.items[1],
+				willBeRemoved: false,
+				updated: { ...t.items[1], starred: true },
+			});
+
+			expect(get(t.keyboardStore.pendingFocus)).toEqual({ key: "gh-2", scroll: false });
+		});
+
+		it("leaves focus alone after an in-place update if the user moved on meanwhile", async () => {
+			const t = setup(3);
+			t.select(1);
+			t.harness.duringRefresh = () => t.keyboardStore.focusAt(2);
+
+			await t.helpers.handlePostAction({
+				notification: t.items[1],
+				willBeRemoved: false,
+				updated: { ...t.items[1], starred: true },
+			});
+
+			expect(get(t.keyboardStore.keyboardFocusKey)).toBe("gh-3");
+			expect(get(t.keyboardStore.pendingFocus)).toEqual({ key: "gh-3", scroll: true });
+		});
+
+		it("does not move focus if the user moved off the row while the API call ran", async () => {
+			const t = setup(4);
+			t.select(1);
+			// The archive API call is in flight when the user presses k (focus and detail to gh-1).
+			t.keyboardStore.focusAt(0);
+			t.detailStore.openDetail("gh-1");
+
+			await t.archive(1);
+
+			expect(get(t.keyboardStore.keyboardFocusKey)).toBe("gh-1");
+			expect(get(t.detailStore.detailNotificationId)).toBe("gh-1");
+		});
+
+		it("restores focus to the dismissed notification by key when the update rolls back", async () => {
+			const t = setup(4);
+			t.select(1);
+			vi.mocked(t.sharedHelpers.updateUrlWithDetailId).mockRejectedValueOnce(new Error("boom"));
+
+			await expect(t.archive(1)).rejects.toThrow("boom");
+
+			// The restored row is appended, so its old index (1) now holds gh-3.
+			expect(get(t.keyboardStore.keyboardFocusKey)).toBe("gh-2");
+			expect(get(t.detailStore.detailNotificationId)).toBe("gh-2");
 		});
 	});
 });

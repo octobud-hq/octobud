@@ -46,10 +46,6 @@
 	export let onClear: () => void;
 	export let onUpdateView: () => void;
 	export let onSaveAsNewView: () => void;
-	export let page: number;
-	export let totalPages: number;
-	export let onPrevious: () => void;
-	export let onNext: () => void;
 	export let multiselectMode: boolean;
 	export let onToggleMultiselect: () => void;
 	export let splitModeEnabled: boolean;
@@ -221,10 +217,6 @@
 				{onClear}
 				{onUpdateView}
 				{onSaveAsNewView}
-				{page}
-				{totalPages}
-				{onPrevious}
-				{onNext}
 				{multiselectMode}
 				{onToggleMultiselect}
 				{splitModeEnabled}

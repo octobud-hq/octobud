@@ -121,11 +121,19 @@ Open `http://localhost:5173`
 
 ```bash
 ./bin/octobud --help
-  -port int        Port to listen on (default 8808)
-  -data-dir string Data directory (default: platform-specific)
-  -no-open         Don't open browser on startup
-  -version         Show version and exit
+  -port int              Port to listen on (default 8808)
+  -host string           Address to listen on (default "localhost": this machine only;
+                         0.0.0.0 also accepts connections from other devices on your network)
+  -allowed-hosts string  Comma-separated extra hostnames to serve; *.example.com covers
+                         subdomains (localhost, *.localhost and hosts-file names always work)
+  -frontend-url string   URL the menu bar app and browser open (default http://localhost:<port>,
+                         or the -host address when it is a specific one)
+  -data-dir string       Data directory (default: platform-specific)
+  -no-open               Don't open browser on startup
+  -version               Show version and exit
 ```
+
+See [Custom hostnames](docs/installation.md#custom-hostnames) and [Access from other devices](docs/installation.md#access-from-other-devices) before changing `-host` or `-allowed-hosts`.
 
 </details>
 

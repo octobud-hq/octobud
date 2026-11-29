@@ -19,6 +19,7 @@
 	import { formatRepositorySelection } from "$lib/utils/repositorySelection";
 	import RepositoryFilterDropdown from "./RepositoryFilterDropdown.svelte";
 	import RepositoryAvatar from "./RepositoryAvatar.svelte";
+	import CompactPagination from "$lib/components/shared/CompactPagination.svelte";
 
 	export let totalCount: number;
 	export let pageRangeStart: number;
@@ -27,8 +28,8 @@
 	export let hasQueryFilter: boolean = false;
 
 	const pageController = getContext<NotificationPageController>("notificationPageController");
-	const { repositoryFilterOpen } = pageController.stores;
-	const { selectedRepositories, hasRepositoryFilter, unreadOutsideSelection } =
+	const { repositoryFilterOpen, page } = pageController.stores;
+	const { selectedRepositories, hasRepositoryFilter, unreadOutsideSelection, totalPages } =
 		pageController.derived;
 
 	// The toggle button is the dropdown's click-outside anchor: clicks on it must not be
@@ -124,18 +125,27 @@
 		</svg>
 	</button>
 
-	<span class="flex-shrink-0 whitespace-nowrap text-xs text-gray-500 tabular-nums">
-		{#if totalCount === 0}
-			0 of 0
-		{:else if pageRangeStart === 0}
-			0 of {totalCount}
-		{:else}
-			{pageRangeStart}-{pageRangeEnd} of {totalCount}
-		{/if}
-		{#if hasQueryFilter}
-			<span class="text-gray-400 dark:text-gray-600"> · filtered</span>
-		{/if}
-	</span>
+	<div class="flex flex-shrink-0 items-center gap-2">
+		<span class="whitespace-nowrap text-xs text-gray-500 tabular-nums">
+			{#if totalCount === 0}
+				0 of 0
+			{:else if pageRangeStart === 0}
+				0 of {totalCount}
+			{:else}
+				{pageRangeStart}-{pageRangeEnd} of {totalCount}
+			{/if}
+			{#if hasQueryFilter}
+				<span class="text-gray-400 dark:text-gray-600"> · filtered</span>
+			{/if}
+		</span>
+
+		<CompactPagination
+			page={$page}
+			totalPages={$totalPages}
+			onPrevious={() => pageController.actions.handleGoToPage($page - 1)}
+			onNext={() => pageController.actions.handleGoToPage($page + 1)}
+		/>
+	</div>
 
 	{#if $repositoryFilterOpen}
 		<RepositoryFilterDropdown anchor={buttonElement} />

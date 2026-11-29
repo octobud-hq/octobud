@@ -5,6 +5,24 @@ All notable changes to Octobud will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5]
+
+### Changed
+
+- **Pagination moved into the list header**: the previous/next page buttons now sit beside the "1-30 of N" count above the notification list.
+
+### Fixed
+
+- Acting on a notification other than the open one (for example archiving it from its hover actions) no longer scrolls the list back to the open notification. Starring, tagging or marking the open notification read from the reading pane no longer scrolls the list either.
+- Undoing an archive, or any other action that removed a notification from the list, no longer leaves two notifications highlighted with keyboard shortcuts acting on the wrong one. Keyboard focus now belongs to a notification rather than to a position in the list, so it stays put when rows are added or removed above it.
+- Moving to another notification while the list refreshes after an action no longer pulls focus back to the previous one.
+
+### Security
+
+- **Octobud now only accepts connections from your own machine.** It previously listened on every network interface, so other devices on the same network could reach it and, since Octobud has no login, read and change your notifications. It now listens on `127.0.0.1` and `::1` only. You can start it with `--host 0.0.0.0` to allow access from other devices again.
+- **Requests for unknown hostnames are rejected**, which stops websites from reaching Octobud through DNS rebinding. `localhost`, IP addresses, `*.localhost` names (such as `octobud.localhost`) and names mapped in your hosts file still work, and you can add others with the new `--allowed-hosts` flag.
+- **Requests that change data are rejected when they come from another website**, so a page you visit can no longer archive, mute or otherwise change notifications by quietly posting to Octobud in the background.
+
 ## [0.3.4]
 
 ### Added

@@ -167,8 +167,9 @@ export interface NotificationPageControllerStores {
 
 	// Keyboard focus
 	keyboardFocusIndex: Writable<number | null>;
+	keyboardFocusKey: Readable<string | null>;
 	notificationRowComponents: Writable<Array<NotificationRowComponent>>;
-	pendingFocusIndex: Readable<number | null>;
+	pendingFocus: Readable<import("../stores/keyboardNavigationStore").PendingFocus | null>;
 
 	// Detail view
 	detailOpen: Readable<boolean>;

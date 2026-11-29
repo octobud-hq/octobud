@@ -28,5 +28,6 @@ export interface KeyboardActions {
 	resetKeyboardFocus: () => boolean;
 	clearFocusIfNeeded: () => void;
 	executePendingFocusAction: () => void;
-	consumePendingFocus: () => void;
+	/** Clear a served row focus request; with a key, only if it is still that request. */
+	consumePendingFocus: (key?: string) => void;
 }

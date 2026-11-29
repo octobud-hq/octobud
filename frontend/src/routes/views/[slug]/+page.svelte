@@ -90,7 +90,6 @@
 		views,
 		selectedViewId,
 		pageData,
-		page,
 		quickQuery,
 		multiselectMode,
 		selectAllMode,
@@ -119,7 +118,6 @@
 		selectedView,
 		selectedViewSlug,
 		hasActiveFilters,
-		totalPages,
 		pageRangeStart,
 		pageRangeEnd,
 		selectionMap,
@@ -1257,10 +1255,6 @@
 	onClear={pageController.actions.clearFilters}
 	onUpdateView={handleUpdateView}
 	onSaveAsNewView={handleSaveAsNewView}
-	page={$page}
-	totalPages={$totalPages}
-	onPrevious={() => pageController.actions.handleGoToPage($page - 1)}
-	onNext={() => pageController.actions.handleGoToPage($page + 1)}
 	multiselectMode={$multiselectMode}
 	onToggleMultiselect={pageController.actions.toggleMultiselectMode}
 	splitModeEnabled={$splitModeEnabled}

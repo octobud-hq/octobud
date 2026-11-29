@@ -15,7 +15,6 @@
 	// along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 	import UnifiedSearchInput from "../shared/UnifiedSearchInput.svelte";
-	import CompactPagination from "../shared/CompactPagination.svelte";
 	import BulkSelectionBar from "./BulkSelectionBar.svelte";
 	import type { Tag } from "$lib/api/types";
 	import type {
@@ -32,12 +31,6 @@
 	export let onClear: () => void = () => {};
 	export let onUpdateView: () => void = () => {};
 	export let onSaveAsNewView: () => void = () => {};
-
-	// Pagination props
-	export let page: number;
-	export let totalPages: number;
-	export let onPrevious: () => void;
-	export let onNext: () => void;
 
 	// Multiselect props
 	export let multiselectMode = false;
@@ -140,10 +133,6 @@
 			/>
 		</div>
 	{/if}
-
-	<!-- Compact Pagination (hidden in focus mode) -->
-
-	<CompactPagination {page} {totalPages} {onPrevious} {onNext} />
 
 	<!-- Reading pane toggle button -->
 	<button
