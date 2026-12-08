@@ -301,8 +301,9 @@ export function createNotificationPageController(
 
 			// Keyboard focus
 			keyboardFocusIndex: keyboardStore.keyboardFocusIndex,
+			keyboardFocusKey: keyboardStore.keyboardFocusKey,
 			notificationRowComponents: keyboardStore.notificationRowComponents,
-			pendingFocusIndex: keyboardStore.pendingFocusIndex,
+			pendingFocus: keyboardStore.pendingFocus,
 
 			// Detail view
 			detailOpen: detailStore.detailOpen,

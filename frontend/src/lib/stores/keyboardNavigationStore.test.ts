@@ -305,4 +305,107 @@ describe("KeyboardNavigationStore", () => {
 			expect(get(keyboardStore.focusedNotification)).toBeNull();
 		});
 	});
+	describe("focus follows the notification across list changes", () => {
+		const ids = (...n: string[]) => n.map(createMockNotification);
+
+		it("moves the index with the focused notification when a row above is removed", () => {
+			const { keyboardStore, notificationStore } = createStores(ids("1", "2", "3"));
+			keyboardStore.setFocusIndex(2);
+
+			notificationStore.setPageData(createMockPageData(ids("2", "3")));
+
+			expect(get(keyboardStore.keyboardFocusIndex)).toBe(1);
+			expect(get(keyboardStore.keyboardFocusKey)).toBe("gh-3");
+		});
+
+		it("moves the index with the focused notification when rows are inserted above", () => {
+			const { keyboardStore, notificationStore } = createStores(ids("1", "3"));
+			keyboardStore.setFocusIndex(1);
+
+			notificationStore.setPageData(createMockPageData(ids("0", "1", "2", "3")));
+
+			expect(get(keyboardStore.keyboardFocusIndex)).toBe(3);
+			expect(get(keyboardStore.focusedNotification)?.id).toBe("3");
+		});
+
+		it("lets the next row take over when the focused notification leaves the page", () => {
+			const { keyboardStore, notificationStore } = createStores(ids("1", "2", "3"));
+			keyboardStore.setFocusIndex(1);
+
+			notificationStore.setPageData(createMockPageData(ids("1", "3")));
+			expect(get(keyboardStore.keyboardFocusIndex)).toBe(1);
+			expect(get(keyboardStore.keyboardFocusKey)).toBe("gh-3");
+
+			// From then on focus follows the row that took over.
+			notificationStore.setPageData(createMockPageData(ids("0", "1", "3")));
+			expect(get(keyboardStore.keyboardFocusIndex)).toBe(2);
+		});
+
+		it("keeps the key in sync when the index is set directly", () => {
+			const { keyboardStore } = createStores(ids("1", "2"));
+
+			keyboardStore.keyboardFocusIndex.set(1);
+			expect(get(keyboardStore.keyboardFocusKey)).toBe("gh-2");
+
+			keyboardStore.keyboardFocusIndex.set(null);
+			expect(get(keyboardStore.keyboardFocusKey)).toBeNull();
+		});
+
+		it("does not request DOM focus or scrolling when following a notification", () => {
+			const { keyboardStore, notificationStore } = createStores(ids("1", "2", "3"));
+			keyboardStore.setFocusIndex(2);
+
+			notificationStore.setPageData(createMockPageData(ids("2", "3")));
+
+			expect(get(keyboardStore.pendingFocus)).toBeNull();
+		});
+	});
+
+	describe("focus requests", () => {
+		it("asks the focused row to scroll into view on focusAt", () => {
+			const { keyboardStore } = createStores([createMockNotification("1")]);
+
+			keyboardStore.focusAt(0);
+
+			expect(get(keyboardStore.pendingFocus)).toEqual({ key: "gh-1", scroll: true });
+		});
+
+		it("restores row focus without scrolling only while the row is still focused", () => {
+			const { keyboardStore } = createStores([
+				createMockNotification("1"),
+				createMockNotification("2"),
+			]);
+			keyboardStore.setFocusIndex(0);
+
+			expect(keyboardStore.restoreRowFocus("gh-2")).toBe(false);
+			expect(get(keyboardStore.pendingFocus)).toBeNull();
+
+			expect(keyboardStore.restoreRowFocus("gh-1")).toBe(true);
+			expect(get(keyboardStore.pendingFocus)).toEqual({ key: "gh-1", scroll: false });
+		});
+
+		it("drops an unserved request when focus is reset", () => {
+			const { keyboardStore } = createStores([createMockNotification("1")]);
+			keyboardStore.focusAt(0);
+
+			keyboardStore.resetFocus();
+
+			expect(get(keyboardStore.pendingFocus)).toBeNull();
+		});
+
+		it("only clears the request that was served", () => {
+			const { keyboardStore } = createStores([
+				createMockNotification("1"),
+				createMockNotification("2"),
+			]);
+			keyboardStore.focusAt(0);
+			keyboardStore.focusAt(1);
+
+			keyboardStore.consumePendingFocus("gh-1");
+			expect(get(keyboardStore.pendingFocus)?.key).toBe("gh-2");
+
+			keyboardStore.consumePendingFocus("gh-2");
+			expect(get(keyboardStore.pendingFocus)).toBeNull();
+		});
+	});
 });

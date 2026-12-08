@@ -50,7 +50,7 @@ export function createKeyboardActionController(
 	}
 
 	function focusNotificationAt(index: number, _options?: { scroll?: boolean }): boolean {
-		// Always use focusAt which triggers DOM focus via pendingFocusIndex
+		// Always use focusAt which triggers DOM focus (and scroll) via pendingFocus
 		return keyboardStore.focusAt(index);
 	}
 
@@ -225,8 +225,8 @@ export function createKeyboardActionController(
 		keyboardStore.executePendingFocusAction();
 	}
 
-	function consumePendingFocus(): void {
-		keyboardStore.consumePendingFocus();
+	function consumePendingFocus(key?: string): void {
+		keyboardStore.consumePendingFocus(key);
 	}
 
 	return {
