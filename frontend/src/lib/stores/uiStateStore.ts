@@ -92,13 +92,19 @@ export function createUIStateStore() {
 		toggleSidebar: () => {
 			sidebarCollapsed.update((collapsed) => !collapsed);
 		},
+		// The snooze and tag menus are open one at a time: opening one closes the other. Their
+		// outside-click handling alone doesn't ensure it (the snooze menu listens for clicks,
+		// which the tag button stops), and with both open the snooze menu's number keys would
+		// fire while typing in the tag search.
 		openSnoozeDropdown: (notificationId: string, source: string) => {
+			tagDropdownState.set(null);
 			snoozeDropdownState.set({ notificationId, source });
 		},
 		closeSnoozeDropdown: () => {
 			snoozeDropdownState.set(null);
 		},
 		openTagDropdown: (notificationId: string, source: string) => {
+			snoozeDropdownState.set(null);
 			tagDropdownState.set({ notificationId, source });
 		},
 		closeTagDropdown: () => {

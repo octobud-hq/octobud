@@ -219,6 +219,34 @@ describe("UIStateStore", () => {
 		});
 	});
 
+	describe("snooze and tag dropdowns", () => {
+		it("opening the tag dropdown closes the snooze dropdown", () => {
+			const store = createUIStateStore();
+
+			store.openSnoozeDropdown("notif-1", "notification-row");
+			store.openTagDropdown("notif-1", "notification-row");
+
+			expect(get(store.snoozeDropdownState)).toBeNull();
+			expect(get(store.tagDropdownState)).toEqual({
+				notificationId: "notif-1",
+				source: "notification-row",
+			});
+		});
+
+		it("opening the snooze dropdown closes the tag dropdown", () => {
+			const store = createUIStateStore();
+
+			store.openTagDropdown("notif-1", "notification-row");
+			store.openSnoozeDropdown("notif-2", "keyboard-shortcut");
+
+			expect(get(store.tagDropdownState)).toBeNull();
+			expect(get(store.snoozeDropdownState)).toEqual({
+				notificationId: "notif-2",
+				source: "keyboard-shortcut",
+			});
+		});
+	});
+
 	describe("custom snooze dialog", () => {
 		it("opens custom snooze dialog", () => {
 			const store = createUIStateStore();

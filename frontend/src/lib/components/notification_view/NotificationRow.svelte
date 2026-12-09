@@ -764,10 +764,14 @@
 			</div>
 		{/if}
 
-		<!-- Action Buttons (bottom right, absolutely positioned) -->
+		<!-- Action Buttons (bottom right, absolutely positioned; compact rows center them
+		     vertically by stretching the footer, not with a transform: a transform would make it
+		     the containing block of the snooze and tag dropdowns, which are position: fixed, and
+		     trap them in its stacking context, so they would open far from the button and under
+		     the rows below) -->
 		<footer
 			class="absolute right-1 flex items-center gap-1 transition-opacity {compact
-				? 'top-1/2 -translate-y-1/2'
+				? 'inset-y-0'
 				: ''} {isSnoozeDropdownOpen || isTagDropdownOpen
 				? 'opacity-100'
 				: $hoverActionsEnabled

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Undoing an archive, or any other action that removed a notification from the list, no longer leaves two notifications highlighted with keyboard shortcuts acting on the wrong one. Keyboard focus now belongs to a notification rather than to a position in the list, so it stays put when rows are added or removed above it.
 - Moving to another notification while the list refreshes after an action no longer pulls focus back to the previous one.
 - Notification lists load faster on large databases, especially with many tag assignments.
+- Opening a notification's tag menu while its snooze menu was open left both open (with the snooze menu's number keys still active while typing in the tag search). Opening either menu now closes the other.
 
 ### Security
 
