@@ -68,7 +68,8 @@ export function readGroupingPrefs(storage: Pick<Storage, "getItem">): GroupingPr
  * "Group by repository" preferences. Like split view, grouping is a global, per-browser
  * display preference: it follows you across views, while the view and the repository
  * selection decide what the list contains. A repository you collapse stays collapsed in every
- * view; how far a group was expanded with "Show more" lasts for the session only.
+ * view; how far a group was expanded with "Show more" lasts until it is collapsed, for the
+ * session only.
  *
  * `groups` holds the section headers of the list on screen (null when it is not grouped).
  * In grouped mode j/k move through each section's header, its rows and its "Show more"
@@ -105,9 +106,16 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 		prefs.update((current) => ({ ...current, enabled }));
 	}
 
-	/** Record explicit collapse or expand choices, which override the server's default. */
+	/**
+	 * Record explicit collapse or expand choices, which override the server's default.
+	 * Collapsing also forgets how far "Show more" expanded the group, so it comes back with its
+	 * newest few: collapse and expand is how a long section gets short again.
+	 */
 	function setCollapsed(repositoryIds: readonly number[], collapsed: boolean): void {
 		const changed = new Set(repositoryIds);
+		if (collapsed) {
+			for (const id of changed) limits.delete(id);
+		}
 		prefs.update((current) => {
 			const without = (ids: number[]) => ids.filter((id) => !changed.has(id));
 			// Keep only the most recent choices, so the lists (sent with every grouped request)

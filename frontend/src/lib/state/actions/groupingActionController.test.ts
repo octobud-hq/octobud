@@ -348,6 +348,29 @@ describe("groupingActionController", () => {
 			expect(t.grouping.requestOptions().collapsedIds).toEqual([1]);
 		});
 
+		it("is undone by collapsing: the section comes back with its newest few", async () => {
+			const t = setup({ group1Total: 4 });
+			await t.controller.showMoreInRepositoryGroup(1);
+			expect(t.grouping.requestOptions().limits).toEqual({ 1: 12 });
+
+			await t.controller.setRepositoryGroupCollapsed(1, true);
+			await t.controller.setRepositoryGroupCollapsed(1, false);
+
+			expect(t.grouping.requestOptions().limits).toEqual({});
+			expect(t.controller.focusedRepositoryGroup()).toBeNull();
+			t.controller.focusRepositoryGroupHeader(1);
+			expect(t.controller.focusedRepositoryGroup()?.shown).toBe(2);
+		});
+
+		it("is undone for every section by collapsing all", async () => {
+			const t = setup({ group1Total: 4 });
+			await t.controller.showMoreInRepositoryGroup(1);
+
+			await t.controller.setAllRepositoryGroupsCollapsed(true);
+
+			expect(t.grouping.requestOptions().limits).toEqual({});
+		});
+
 		it("counts as focus in its section (for + and p)", async () => {
 			const t = setup({ group1Total: 4 });
 			await focusShowMore(t);

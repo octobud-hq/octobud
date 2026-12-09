@@ -64,6 +64,19 @@ describe("listGroupingStore", () => {
 		expect(createListGroupingStore(storage).requestOptions().limits).toEqual({});
 	});
 
+	it("forgets a group's show-more limit when it is collapsed, not when expanded", () => {
+		const store = createListGroupingStore(null);
+		store.setGroupLimit(7, 15);
+		store.setGroupLimit(8, 25);
+		store.setGroupLimit(9, 15);
+
+		store.setCollapsed([9], false);
+		store.setCollapsed([7, 8], true);
+
+		expect(store.requestOptions().limits).toEqual({ 9: 15 });
+		expect(store.groupLimit(7)).toBeUndefined();
+	});
+
 	it("ignores malformed stored preferences", () => {
 		const read = (value: string) =>
 			readGroupingPrefs(memoryStorage({ "octobud:list:grouping": value }));

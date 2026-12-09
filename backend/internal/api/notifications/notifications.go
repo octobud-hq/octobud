@@ -180,7 +180,7 @@ func (h *Handler) handleListRepositoryCounts(w http.ResponseWriter, r *http.Requ
 
 // Defaults and bounds for the grouped list.
 const (
-	defaultGroupItems    = 8
+	defaultGroupItems    = 5
 	maxGroupItems        = 200
 	defaultExpandedGroup = 20
 )
