@@ -90,8 +90,51 @@ type RepositoryCount struct {
 		ID       int64  `json:"id"`
 		FullName string `json:"fullName"`
 	} `json:"repository"`
-	Total  int64 `json:"total"`
-	Unread int64 `json:"unread"`
+	Total            int64  `json:"total"`
+	Unread           int64  `json:"unread"`
+	LatestActivityAt string `json:"latestActivityAt"`
+}
+
+// RepositoryGroup is one repository's section in a grouped list.
+type RepositoryGroup struct {
+	RepositoryCount
+	Collapsed     bool           `json:"collapsed"`
+	Notifications []Notification `json:"notifications"`
+}
+
+// GroupedNotificationsResponse is the response of the grouped list endpoint.
+type GroupedNotificationsResponse struct {
+	Groups []RepositoryGroup `json:"groups"`
+	Total  int64             `json:"total"`
+}
+
+// ListGroupedNotifications calls GET /api/notifications/grouped with the given parameters.
+func (c *Client) ListGroupedNotifications(
+	t *testing.T,
+	params url.Values,
+) *GroupedNotificationsResponse {
+	t.Helper()
+
+	resp, err := c.doRequest(t, "GET", "/api/notifications/grouped?"+params.Encode(), nil)
+	if err != nil {
+		t.Fatalf("ListGroupedNotifications request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		t.Fatalf(
+			"ListGroupedNotifications failed with status %d: %s",
+			resp.StatusCode,
+			string(bodyBytes),
+		)
+	}
+
+	var result GroupedNotificationsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("Failed to decode ListGroupedNotifications response: %v", err)
+	}
+	return &result
 }
 
 // ListRepositoryCountsResponse represents the response from the repository counts endpoint.

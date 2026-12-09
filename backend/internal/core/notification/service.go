@@ -49,6 +49,11 @@ type NotificationReader interface {
 		userID, queryStr string,
 		includeIDs []int64,
 	) ([]models.RepositoryCount, error)
+	ListRepositoryGroups(
+		ctx context.Context,
+		userID string,
+		opts models.GroupedListOptions,
+	) (models.GroupedListResult, error)
 	GetTagsForNotification(
 		ctx context.Context,
 		userID string,

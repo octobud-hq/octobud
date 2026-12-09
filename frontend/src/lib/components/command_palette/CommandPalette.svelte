@@ -17,7 +17,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/stores";
-	import { onDestroy, onMount, tick } from "svelte";
+	import { getContext, onDestroy, onMount, tick } from "svelte";
+	import type { NotificationPageController } from "$lib/state/types";
 	import { get, derived } from "svelte/store";
 	import type { NotificationView, Tag } from "$lib/api/types";
 	import {
@@ -151,7 +152,20 @@
 	let lastViewQuery = "";
 	let lastBulkQuery = "";
 
-	$: rootCommandMatchesSnapshot = $rootCommandMatches;
+	// Section commands only make sense while the list is grouped by repository.
+	const pageController = getContext<NotificationPageController | undefined>(
+		"notificationPageController"
+	);
+	const repositoryGroups = pageController?.stores.repositoryGroups;
+	$: grouped = repositoryGroups ? $repositoryGroups !== null : false;
+	$: rootCommandMatchesSnapshot = $rootCommandMatches.filter(
+		(command) => grouped || !command.requiresGrouping
+	);
+
+	function setAllSectionsCollapsed(collapsed: boolean) {
+		closePaletteInternal();
+		void pageController?.actions.setAllRepositoryGroupsCollapsed(collapsed);
+	}
 
 	$: if (!$isOpen) {
 		rootCommandIndex = 0;
@@ -456,6 +470,13 @@
 			return;
 		}
 
+		if ($activeCommandId === "collapse_sections" || $activeCommandId === "expand_sections") {
+			if (grouped) {
+				setAllSectionsCollapsed($activeCommandId === "collapse_sections");
+			}
+			return;
+		}
+
 		if ($activeCommandId === "query") {
 			closePaletteInternal();
 			onShowQueryGuide();
@@ -494,6 +515,12 @@
 				break;
 			case "bulk":
 				void openPaletteForCommand("bulk");
+				break;
+			case "collapse_sections":
+				setAllSectionsCollapsed(true);
+				break;
+			case "expand_sections":
+				setAllSectionsCollapsed(false);
 				break;
 		}
 	}

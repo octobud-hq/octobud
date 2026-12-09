@@ -39,7 +39,8 @@ export interface RepositoryOptionGroups {
 /**
  * Build the dropdown rows from the server's counts: pinned repositories first in pin
  * order (the server includes pinned repositories even at zero matches, so pins never
- * jump around), then the rest in the server's order (unread, then total, then name).
+ * jump around), then the rest in the server's order (latest activity, then name), the same
+ * order the list grouped by repository uses.
  * `filterText` narrows both groups by substring. A pinned id absent from the counts
  * (deleted or unknown repository) is skipped.
  */

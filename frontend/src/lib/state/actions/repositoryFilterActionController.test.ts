@@ -23,6 +23,7 @@ import { createQueryStore } from "../../stores/queryStore";
 import type { ControllerOptions, NavigateOptions } from "../interfaces/common";
 import type { SharedHelpers } from "./sharedHelpers";
 import { updateViewRepositoryDefault } from "$lib/api/views";
+import { getListGroupingStore } from "../../stores/listGroupingStore";
 
 vi.mock("$lib/api/views", () => ({
 	updateViewRepositoryDefault: vi.fn(),
@@ -177,6 +178,21 @@ describe("RepositoryFilterActionController", () => {
 		controller.toggleRepositoryPin(4);
 		expect(pinsStore.isPinned(4)).toBe(false);
 		expect(sharedHelpers.refreshRepositoryCounts).toHaveBeenCalledTimes(1);
+	});
+
+	it("toggleRepositoryPin refreshes a list grouped by repository, so the section moves", () => {
+		const { controller } = build();
+		controller.toggleRepositoryPin(4);
+		expect(sharedHelpers.refresh).not.toHaveBeenCalled();
+
+		const grouping = getListGroupingStore();
+		grouping.setGroups([], "inbox", "scope");
+		try {
+			controller.toggleRepositoryPin(4);
+			expect(sharedHelpers.refresh).toHaveBeenCalledTimes(1);
+		} finally {
+			grouping.setGroups(null);
+		}
 	});
 
 	it("rolls the optimistic selection back when navigation fails, without throwing", async () => {

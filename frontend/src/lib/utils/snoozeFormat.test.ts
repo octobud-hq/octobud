@@ -14,7 +14,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { formatSnoozeMessage } from "./snoozeFormat";
+import { formatSnoozeMessage, formatSnoozeShort } from "./snoozeFormat";
 
 describe("formatSnoozeMessage", () => {
 	beforeEach(() => {
@@ -79,5 +79,26 @@ describe("formatSnoozeMessage", () => {
 			const snoozedUntil = "2024-01-25T09:00:00";
 			expect(formatSnoozeMessage(snoozedUntil)).toBe("Snoozed until Jan 25");
 		});
+	});
+});
+
+describe("formatSnoozeShort", () => {
+	const now = new Date("2024-01-15T12:00:00Z");
+	const inMinutes = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+
+	it("shows the time left in whole units of the largest sensible size", () => {
+		expect(formatSnoozeShort(inMinutes(0.5), now)).toBe("1m");
+		expect(formatSnoozeShort(inMinutes(45), now)).toBe("45m");
+		expect(formatSnoozeShort(inMinutes(60), now)).toBe("1h");
+		expect(formatSnoozeShort(inMinutes(6 * 60 - 1), now)).toBe("5h");
+		expect(formatSnoozeShort(inMinutes(6 * 24 * 60 + 60), now)).toBe("6d");
+		expect(formatSnoozeShort(inMinutes(13 * 24 * 60), now)).toBe("13d");
+		expect(formatSnoozeShort(inMinutes(20 * 24 * 60), now)).toBe("2w");
+	});
+
+	it("is null once the snooze has ended", () => {
+		expect(formatSnoozeShort(inMinutes(-5), now)).toBeNull();
+		expect(formatSnoozeShort(inMinutes(0), now)).toBeNull();
+		expect(formatSnoozeShort("not a date", now)).toBeNull();
 	});
 });

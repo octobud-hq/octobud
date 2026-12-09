@@ -24,6 +24,8 @@ import type { KeyboardStore } from "../../stores/keyboardNavigationStore";
 import type { UIStore } from "../../stores/uiStateStore";
 import type { ControllerOptions } from "../interfaces/common";
 import type { SharedHelpers } from "./sharedHelpers";
+import { getListGroupingStore } from "../../stores/listGroupingStore";
+import { notificationInSlot, sectionRefillSlot, type SectionSlot } from "../groupedList";
 
 /**
  * Type for optimistic update state snapshot (for rollback)
@@ -222,6 +224,49 @@ export function createOptimisticUpdateHelpers(
 	}
 
 	/**
+	 * After a dismiss that a grouped section refills (see sectionRefillSlot), focus the refill, and
+	 * open it when the dismissed notification was open in split mode. Falls back to the row that
+	 * would have been focused without a refill when the refresh brought none (the section shrank
+	 * meanwhile, or a newer refresh replaced the list). Whatever the user did while the refresh
+	 * ran wins: focus they put somewhere stays there, and so does a notification they opened.
+	 */
+	async function focusSectionRefill(
+		slot: SectionSlot,
+		fallback: Notification | null,
+		opts: { dismissedKey: string; openDetail: boolean; fallbackIndex: number }
+	): Promise<void> {
+		const grouping = getListGroupingStore();
+		const moveFocus =
+			get(keyboardStore.keyboardFocusKey) === null &&
+			get(grouping.focusedGroupId) === null &&
+			get(grouping.focusedShowMoreId) === null;
+		const openDetail =
+			opts.openDetail && get(detailStore.detailNotificationId) === opts.dismissedKey;
+		if (!moveFocus && !openDetail) return;
+
+		const items = get(notificationStore.pageData).items;
+		if (items.length === 0) {
+			if (openDetail) {
+				detailStore.closeDetail();
+				await sharedHelpers.updateUrlWithoutDetailId();
+			}
+			return;
+		}
+		const keyOf = (n: Notification) => n.githubId ?? n.id;
+		const target = notificationInSlot(items, slot) ?? fallback;
+		let index = target ? items.findIndex((n) => keyOf(n) === keyOf(target)) : -1;
+		if (index === -1) index = Math.min(opts.fallbackIndex, items.length - 1);
+		if (moveFocus) keyboardStore.focusAt(index);
+		if (openDetail) {
+			const id = keyOf(items[index]);
+			if (id) {
+				detailStore.openDetail(id);
+				await sharedHelpers.updateUrlWithDetailId(id);
+			}
+		}
+	}
+
+	/**
 	 * Unified post-action handler
 	 * Now does optimistic UI updates before refresh for better perceived performance
 	 */
@@ -277,6 +322,15 @@ export function createOptimisticUpdateHelpers(
 		const isInSplitMode = get(uiStore.splitModeEnabled);
 		const wasViewingDismissedItem = detailId === key;
 		const affectsFocusedItem = previousFocusKey === key;
+
+		// In a list grouped by repository, dismissing the last row a section shows, when the
+		// section has more, gets that row replaced by the section's next notification once the
+		// refresh lands. Moving on to the replacement keeps the user in the section they are
+		// working through; the next row of the list would be the first one of the next section.
+		const refillSlot =
+			willBeRemoved && (affectsFocusedItem || wasViewingDismissedItem)
+				? sectionRefillSlot(get(getListGroupingStore().groups), pageData.items, key)
+				: null;
 
 		// Create snapshot for rollback using currentNotification from store
 		const rollbackState = createOptimisticUpdateState(
@@ -342,8 +396,9 @@ export function createOptimisticUpdateHelpers(
 					paginationStore.setPage(paginationInfo.targetPage);
 				}
 
-				// 5. Update detail and focus optimistically
-				if (wasViewingDismissedItem) {
+				// 5. Update detail and focus optimistically. In split mode, a section refill is opened
+				// after the refresh instead (step 8).
+				if (wasViewingDismissedItem && !(refillSlot && isInSplitMode)) {
 					if (isInSplitMode && actualTargetNotification) {
 						// Split mode: open the next focused item
 						const targetNotificationId =
@@ -361,7 +416,10 @@ export function createOptimisticUpdateHelpers(
 				}
 
 				// 6. Handle focus for dismissed items
-				if (affectsFocusedItem || wasViewingDismissedItem) {
+				if (refillSlot) {
+					// Focus moves to the section's refill after the refresh (step 8)
+					keyboardStore.resetFocus();
+				} else if (affectsFocusedItem || wasViewingDismissedItem) {
 					if (nextItemInfo.willPageBeEmpty) {
 						if (paginationInfo.shouldNavigateToPreviousPage) {
 							// Will navigate to previous page, focus will be handled after refresh
@@ -395,7 +453,13 @@ export function createOptimisticUpdateHelpers(
 				// the refresh cannot move it onto another row; re-applying the pre-refresh target here
 				// would only undo wherever the user navigated while the refresh was in flight. What is
 				// left is the move to the previous page and an emptied page.
-				if (affectsFocusedItem || wasViewingDismissedItem) {
+				if (refillSlot) {
+					await focusSectionRefill(refillSlot, actualTargetNotification, {
+						dismissedKey: key,
+						openDetail: wasViewingDismissedItem && isInSplitMode,
+						fallbackIndex: currentIndex,
+					});
+				} else if (affectsFocusedItem || wasViewingDismissedItem) {
 					const refreshedPageData = get(notificationStore.pageData);
 					const refreshedItems = refreshedPageData.items;
 

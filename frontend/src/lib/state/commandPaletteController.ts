@@ -16,7 +16,13 @@
 import { derived, writable } from "svelte/store";
 import type { Readable, Writable } from "svelte/store";
 
-export type CommandPaletteCommandId = "view" | "shortcuts" | "bulk" | "query";
+export type CommandPaletteCommandId =
+	| "view"
+	| "shortcuts"
+	| "bulk"
+	| "query"
+	| "collapse_sections"
+	| "expand_sections";
 
 export type BulkActionId = "mark_all_read" | "mark_all_unread" | "mark_all_archive";
 
@@ -33,6 +39,8 @@ export interface CommandPaletteCommandDefinition {
 	subtitle?: string;
 	shortcut?: string;
 	keywords: string[];
+	/** Only offered while the list is grouped by repository. */
+	requiresGrouping?: boolean;
 }
 
 export const BULK_ACTIONS: BulkAction[] = [
@@ -96,6 +104,20 @@ const COMMAND_PALETTE_DEFINITIONS: CommandPaletteCommandDefinition[] = [
 		subtitle: "Mark all notifications in current view",
 		shortcut: "⇧V",
 		keywords: ["bulk", "mark", "all", "actions"],
+	},
+	{
+		id: "collapse_sections",
+		title: "Collapse all sections",
+		subtitle: "Collapse every repository section in the grouped list",
+		keywords: ["collapse", "sections", "group", "repository", "fold"],
+		requiresGrouping: true,
+	},
+	{
+		id: "expand_sections",
+		title: "Expand all sections",
+		subtitle: "Expand every repository section in the grouped list",
+		keywords: ["expand", "sections", "group", "repository", "unfold"],
+		requiresGrouping: true,
 	},
 	{
 		id: "query",

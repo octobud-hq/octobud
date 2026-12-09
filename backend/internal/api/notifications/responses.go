@@ -132,6 +132,11 @@ type listRepositoryCountsResponse struct {
 	Repositories []models.RepositoryCount `json:"repositories"`
 }
 
+type listGroupedNotificationsResponse struct {
+	Groups []models.RepositoryGroup `json:"groups"`
+	Total  int64                    `json:"total"`
+}
+
 type notificationDetailResponse struct {
 	Notification NotificationResponse `json:"notification"`
 }

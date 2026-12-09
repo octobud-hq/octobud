@@ -54,6 +54,9 @@ type RepositoryCount struct {
 	Repository Repository `json:"repository"`
 	Total      int64      `json:"total"`
 	Unread     int64      `json:"unread"`
+	// LatestActivityAt is the newest activity among the matching notifications (RFC 3339);
+	// empty for repositories listed with zero matches.
+	LatestActivityAt string `json:"latestActivityAt,omitempty"`
 }
 
 // RepositoryFromDB converts a db.Repository to a Repository

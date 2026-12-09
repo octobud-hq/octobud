@@ -114,6 +114,26 @@ export function normalizeReason(
 }
 
 /**
+ * Short labels for the reasons that ask something of the user. Compact rows show the reason only
+ * for these: on most notifications (subscribed, comment, state change, CI activity, ...) it says
+ * little and costs a lot of a single line, so a chip that does appear stands out.
+ */
+const COMPACT_REASON_LABELS: Record<string, string> = {
+	review_requested: "Review",
+	mention: "Mention",
+	team_mention: "Mention",
+	assign: "Assigned",
+	approval_requested: "Approval",
+	security_alert: "Security",
+};
+
+/** The reason chip for a compact row, or null when its reason is not worth the space. */
+export function compactReasonLabel(reason: string | null | undefined): string | null {
+	if (!reason) return null;
+	return COMPACT_REASON_LABELS[reason.toLowerCase()] ?? null;
+}
+
+/**
  * Parse subject metadata from raw data
  * Note: Prefer using extracted fields (subjectMerged, subjectState, etc.) from the notification
  * This is kept as a fallback for cases where extracted fields are not available

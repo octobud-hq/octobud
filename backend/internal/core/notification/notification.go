@@ -62,11 +62,37 @@ func (s *Service) ListNotifications(
 	userID string,
 	opts models.ListOptions,
 ) (models.ListDetailsResult, error) {
+	// Index repositories for efficient lookup
+	repoMap, err := s.IndexRepositories(ctx, userID)
+	if err != nil {
+		return models.ListDetailsResult{}, errors.Join(ErrFailedToIndexRepositories, err)
+	}
+	return s.listNotificationsWith(ctx, userID, opts, repoMap, newHintsEvaluator(opts.Query))
+}
+
+// newHintsEvaluator builds the evaluator for action hints. It is built even for empty queries
+// so hints work; a query it cannot parse yields nil, and hints are then conservative (empty).
+func newHintsEvaluator(queryStr string) *eval.Evaluator {
+	evaluator, err := query.NewEvaluator(queryStr)
+	if err != nil {
+		return nil
+	}
+	return evaluator
+}
+
+// listNotificationsWith runs a list query and builds the responses with a repository index and
+// hints evaluator the caller already has, so callers listing several times share them.
+func (s *Service) listNotificationsWith(
+	ctx context.Context,
+	userID string,
+	opts models.ListOptions,
+	repoMap map[int64]db.Repository,
+	evaluator *eval.Evaluator,
+) (models.ListDetailsResult, error) {
 	limit, offset, page, pageSize := normalizedPagination(opts)
 
 	// Use unified BuildQuery which applies business rules based on query content
 	dbQuery, err := query.BuildQueryWithOptions(opts.Query, limit, offset, opts.IncludeSubject)
-
 	if err != nil {
 		// Wrap query errors in a high-level error type
 		return models.ListDetailsResult{}, errors.Join(ErrInvalidQuery, err)
@@ -77,20 +103,6 @@ func (s *Service) ListNotifications(
 	result, err := s.queries.ListNotificationsFromQuery(ctx, userID, dbQuery)
 	if err != nil {
 		return models.ListDetailsResult{}, errors.Join(ErrFailedToListNotifications, err)
-	}
-
-	// Index repositories for efficient lookup
-	repoMap, err := s.IndexRepositories(ctx, userID)
-	if err != nil {
-		return models.ListDetailsResult{}, errors.Join(ErrFailedToIndexRepositories, err)
-	}
-
-	// Create evaluator once for all notifications (optimization)
-	// Always create evaluator, even for empty queries, so action hints work correctly
-	evaluator, err := query.NewEvaluator(opts.Query)
-	if err != nil {
-		// Continue with nil evaluator - hints will be conservative (empty)
-		evaluator = nil
 	}
 
 	// Build responses for each notification
@@ -207,8 +219,9 @@ func (s *Service) ListNotificationsFromQueryString(
 }
 
 // ListRepositoryCounts returns, for every repository with at least one notification matching
-// queryStr, the repository's identity plus total and unread counts, ordered by unread, then
-// total, then name (the order the repository selector displays them in). Repositories in
+// queryStr, the repository's identity plus total and unread counts, ordered by latest
+// activity, then name (the order the repository selector displays them in, as does the list
+// grouped by repository). Repositories in
 // includeIDs that have no matches are appended with zero counts so the caller always has
 // an identity for selected and pinned repositories.
 func (s *Service) ListRepositoryCounts(
@@ -239,8 +252,9 @@ func (s *Service) ListRepositoryCounts(
 				OwnerAvatarURL: models.NullStringPtr(count.OwnerAvatarURL),
 				HTMLURL:        models.NullStringPtr(count.HTMLURL),
 			},
-			Total:  count.Total,
-			Unread: count.Unread,
+			Total:            count.Total,
+			Unread:           count.Unread,
+			LatestActivityAt: count.LatestActivityAt.String,
 		})
 	}
 

@@ -20,6 +20,7 @@ import { updateViewRepositoryDefault } from "$lib/api/views";
 import { toastStore } from "$lib/stores/toastStore";
 import { ALL_REPOSITORIES_PARAM } from "$lib/utils/repositorySelection";
 import type { RepositoryPinsStore } from "../../stores/repositoryPinsStore";
+import { getListGroupingStore } from "../../stores/listGroupingStore";
 import type { QueryStore } from "../../stores/queryStore";
 import type { PaginationStore } from "../../stores/paginationStore";
 import type { ControllerOptions } from "../interfaces/common";
@@ -188,6 +189,10 @@ export function createRepositoryFilterActionController(
 			!get(repositoryFilterStore.repositoryCounts).some((c) => c.repository.id === repositoryId)
 		) {
 			void sharedHelpers.refreshRepositoryCounts();
+		}
+		// Pinned repositories lead the list grouped by repository: move the section now.
+		if (get(getListGroupingStore().groups) !== null) {
+			void sharedHelpers.refresh();
 		}
 	}
 

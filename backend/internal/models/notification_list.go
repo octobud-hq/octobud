@@ -30,6 +30,44 @@ type ListOptions struct {
 	RepositoryIDs []int64
 }
 
+// GroupedListOptions configures a list grouped by repository.
+type GroupedListOptions struct {
+	Query          string
+	IncludeSubject bool
+	// RepositoryIDs, when non-empty, limits the groups to these repositories.
+	RepositoryIDs []int64
+	// PinnedIDs are ordered first, in this order.
+	PinnedIDs []int64
+	// PreviousOrder is the order the unpinned groups are on screen in, if any. Groups keep
+	// those positions (after the pinned ones), and groups new to the screen are placed among
+	// them by activity, so a refresh never moves the section being worked in.
+	PreviousOrder []int64
+	// PerGroup is how many notifications an expanded group carries unless Limits overrides it.
+	PerGroup int
+	// DefaultExpanded is how many groups, in order, are expanded unless listed in Collapsed;
+	// later groups are collapsed unless listed in Expanded.
+	DefaultExpanded int
+	Collapsed       map[int64]bool
+	Expanded        map[int64]bool
+	// Limits overrides PerGroup per repository (the group's "show more" state).
+	Limits map[int64]int
+}
+
+// RepositoryGroup is one repository's section in a grouped list.
+type RepositoryGroup struct {
+	RepositoryCount
+	// Collapsed groups carry counts only; Notifications is then empty.
+	Collapsed     bool           `json:"collapsed"`
+	Notifications []Notification `json:"notifications"`
+}
+
+// GroupedListResult is the output of a list grouped by repository.
+type GroupedListResult struct {
+	Groups []RepositoryGroup
+	// Total is the number of matching notifications across all groups.
+	Total int64
+}
+
 // ListResult is the normalized output of a filtered list request.
 type ListResult struct {
 	Notifications []db.Notification

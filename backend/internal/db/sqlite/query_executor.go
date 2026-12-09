@@ -97,8 +97,8 @@ func buildQueryClauses(
 const repositoryJoin = "LEFT JOIN repositories r ON r.id = n.repository_id"
 
 // countNotificationsByRepository counts the notifications matching a query, grouped by
-// repository, joined with the repository's identity and ordered by unread, then total,
-// then name. Only repositories with at least one match are returned.
+// repository, joined with the repository's identity and ordered by latest activity (newest
+// first), then name. Only repositories with at least one match are returned.
 func countNotificationsByRepository(
 	ctx context.Context,
 	s *Store,
@@ -113,10 +113,11 @@ func countNotificationsByRepository(
 	//nolint:gosec // G202: joins/where are compiler-controlled fragments; values are bound params
 	countQuery := "SELECT n.repository_id, r.name, r.full_name, r.owner_login, " +
 		"r.owner_avatar_url, r.html_url, COUNT(*) AS total, " +
-		"SUM(CASE WHEN n.is_read = 0 THEN 1 ELSE 0 END) AS unread " +
+		"SUM(CASE WHEN n.is_read = 0 THEN 1 ELSE 0 END) AS unread, " +
+		"MAX(n.effective_sort_date) AS latest_activity_at " +
 		"FROM notifications n" + joins + where +
 		" GROUP BY n.repository_id" +
-		" ORDER BY unread DESC, total DESC, lower(r.full_name) ASC"
+		" ORDER BY latest_activity_at DESC, lower(r.full_name) ASC"
 
 	var rows *sql.Rows
 	err := db.RetryVoidOnBusy(ctx, func() error {
@@ -140,7 +141,7 @@ func countNotificationsByRepository(
 		var name, fullName sql.NullString
 		if scanErr := rows.Scan(
 			&c.RepositoryID, &name, &fullName, &c.OwnerLogin,
-			&c.OwnerAvatarURL, &c.HTMLURL, &c.Total, &c.Unread,
+			&c.OwnerAvatarURL, &c.HTMLURL, &c.Total, &c.Unread, &c.LatestActivityAt,
 		); scanErr != nil {
 			return nil, fmt.Errorf("failed to scan repository count: %w", scanErr)
 		}

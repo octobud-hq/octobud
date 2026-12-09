@@ -22,6 +22,7 @@
 	import { onMount, onDestroy, tick, getContext } from "svelte";
 	import { get } from "svelte/store";
 	import { sameRepositoryIds } from "$lib/stores/repositoryFilterStore";
+	import { hasMoreToShow } from "$lib/state/groupedList";
 	import { SvelteSet } from "svelte/reactivity";
 	import { goto, afterNavigate } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -891,7 +892,11 @@
 
 	onMount(() => {
 		// Register all commands with the command registry
-		registerCommand("resetFocus", () => pageController.actions.resetKeyboardFocus());
+		registerCommand("resetFocus", () => {
+			// Esc also takes focus off a repository section header.
+			pageController.actions.focusRepositoryGroupHeader(null);
+			return pageController.actions.resetKeyboardFocus();
+		});
 		registerCommand("openPaletteView", () => openCommandPaletteForView());
 		registerCommand("openPaletteSearch", () => openCommandPaletteForSearch());
 		registerCommand("openPalettePrompt", () => openCommandPalettePrompt());
@@ -909,12 +914,57 @@
 			return true;
 		});
 		registerCommand("toggleShortcutsModal", () => toggleShortcutsModal());
+		// Grouped by repository, j/k walk the outline (section headers and rows).
 		registerCommand("focusNext", () => {
-			void pageController.actions.navigateToNextNotification();
+			if (pageController.actions.canNavigateRepositoryOutline()) {
+				void pageController.actions.moveRepositoryOutlineFocus(1);
+			} else {
+				void pageController.actions.navigateToNextNotification();
+			}
 			return true;
 		});
 		registerCommand("focusPrevious", () => {
-			void pageController.actions.navigateToPreviousNotification();
+			if (pageController.actions.canNavigateRepositoryOutline()) {
+				void pageController.actions.moveRepositoryOutlineFocus(-1);
+			} else {
+				void pageController.actions.navigateToPreviousNotification();
+			}
+			return true;
+		});
+		// Left/Right collapse and expand sections; declined (key left alone) when not grouped.
+		// Declined (key left alone, e.g. for scrolling) when nothing in the list has focus.
+		registerCommand("collapseRepositoryGroup", () => {
+			if (!pageController.actions.canNavigateRepositoryOutline()) return false;
+			if (!pageController.actions.focusedRepositoryGroup()) return false;
+			void pageController.actions.collapseFocusedRepositoryGroup();
+			return true;
+		});
+		registerCommand("toggleRepositoryGrouping", () => {
+			void pageController.actions.toggleRepositoryGrouping();
+			return true;
+		});
+		// + loads more of the focused section; declined when it has nothing more to show.
+		registerCommand("showMoreInRepositoryGroup", () => {
+			if (!pageController.actions.canNavigateRepositoryOutline()) return false;
+			const group = pageController.actions.focusedRepositoryGroup();
+			if (!group || !hasMoreToShow(group)) {
+				return false;
+			}
+			void pageController.actions.showMoreInRepositoryGroup(group.repository.id);
+			return true;
+		});
+		// p pins or unpins the focused section (its header, or a notification in it).
+		registerCommand("toggleRepositoryGroupPin", () => {
+			if (!pageController.actions.canNavigateRepositoryOutline()) return false;
+			const group = pageController.actions.focusedRepositoryGroup();
+			if (!group) return false;
+			pageController.actions.toggleRepositoryPin(group.repository.id);
+			return true;
+		});
+		registerCommand("expandRepositoryGroup", () => {
+			if (!pageController.actions.canNavigateRepositoryOutline()) return false;
+			if (get(pageController.stores.focusedRepositoryGroupId) === null) return false;
+			void pageController.actions.expandFocusedRepositoryGroup();
 			return true;
 		});
 		registerCommand("focusFirst", () => {
@@ -925,12 +975,21 @@
 			void pageController.actions.focusLastNotification();
 			return true;
 		});
+		// [ and ] page through the list, or jump between repository groups when grouped.
 		registerCommand("goToNextPage", () => {
-			void pageController.actions.handleGoToNextPage();
+			if (pageController.actions.isRepositoryGroupingActive()) {
+				void pageController.actions.focusAdjacentRepositoryGroup(1);
+			} else {
+				void pageController.actions.handleGoToNextPage();
+			}
 			return true;
 		});
 		registerCommand("goToPreviousPage", () => {
-			void pageController.actions.handleGoToPreviousPage();
+			if (pageController.actions.isRepositoryGroupingActive()) {
+				void pageController.actions.focusAdjacentRepositoryGroup(-1);
+			} else {
+				void pageController.actions.handleGoToPreviousPage();
+			}
 			return true;
 		});
 		registerCommand("markFocusedArchive", () =>
@@ -1166,6 +1225,11 @@
 			"historyOpenFocusedNotification",
 			"focusNext",
 			"focusPrevious",
+			"collapseRepositoryGroup",
+			"expandRepositoryGroup",
+			"toggleRepositoryGrouping",
+			"showMoreInRepositoryGroup",
+			"toggleRepositoryGroupPin",
 			"focusFirst",
 			"focusLast",
 			"goToNextPage",

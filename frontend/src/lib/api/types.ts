@@ -216,6 +216,29 @@ export interface RepositoryCount {
 	repository: BackendRepositoryResponse;
 	total: number;
 	unread: number;
+	/** Newest activity among the matching notifications (absent for zero-match entries). */
+	latestActivityAt?: string;
+}
+
+/** One repository's section in the list's "group by repository" mode. */
+export interface RepositoryGroup extends RepositoryCount {
+	/** Collapsed groups carry counts only. */
+	collapsed: boolean;
+	notifications: Notification[];
+}
+
+/**
+ * A group's header data. Its notifications live in the page's flattened items (in group
+ * order), so focus, selection and actions keep working on one list; `shown` is how many
+ * were loaded.
+ */
+export interface RepositoryGroupSummary extends RepositoryCount {
+	collapsed: boolean;
+	shown: number;
+	/** Unread among the loaded notifications when loaded; lets the header count stay live. */
+	loadedUnread: number;
+	/** Whether the repository was pinned when the group was loaded (pinned groups lead the list). */
+	pinned: boolean;
 }
 
 export interface NotificationTarget {

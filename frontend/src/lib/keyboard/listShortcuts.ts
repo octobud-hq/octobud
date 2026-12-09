@@ -564,6 +564,32 @@ export function registerListShortcuts(context: CommandContext): () => void {
 			return;
 		}
 
+		// Shift+L: toggle grouping the list by repository (a display preference, like Shift+P)
+		if (key === "l" && event.shiftKey) {
+			if (executeCommand("toggleRepositoryGrouping", context)) {
+				consumeEvent(event);
+			}
+			return;
+		}
+
+		// P: pin or unpin the focused repository section when grouped. Declined (key left
+		// alone) when the list is not grouped or no section has focus.
+		if (key === "p" && !event.altKey && !isFormFieldActive(active)) {
+			if (executeCommand("toggleRepositoryGroupPin", context)) {
+				consumeEvent(event);
+			}
+			return;
+		}
+
+		// + (or = without Shift): show more of the focused repository section when grouped.
+		// Declined (key left alone) when there is nothing to show more of.
+		if ((event.key === "+" || event.key === "=") && !isFormFieldActive(active)) {
+			if (executeCommand("showMoreInRepositoryGroup", context)) {
+				consumeEvent(event);
+			}
+			return;
+		}
+
 		// Handle F key - F opens the repository filter, Shift+F clears it.
 		// Like V, opening is not available when the detail is open in list mode (the list,
 		// and with it the selector, is not rendered). Clearing is a navigation and is fine.
@@ -737,6 +763,23 @@ export function registerListShortcuts(context: CommandContext): () => void {
 			}
 			// ]: jump to next page (focus first item)
 			if (executeCommand("goToNextPage", context)) {
+				consumeEvent(event);
+			}
+			return;
+		}
+
+		// Left/Right collapse and expand repository sections in grouped mode (tree-view keys).
+		// The commands decline when the list is not grouped, leaving the keys alone.
+		if (
+			(event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+			!event.shiftKey &&
+			!event.altKey &&
+			!isFormFieldActive(active) &&
+			!(active instanceof HTMLElement && active.closest("[data-detail-scroll-container]"))
+		) {
+			const command =
+				event.key === "ArrowLeft" ? "collapseRepositoryGroup" : "expandRepositoryGroup";
+			if (executeCommand(command, context)) {
 				consumeEvent(event);
 			}
 			return;

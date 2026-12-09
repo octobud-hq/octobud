@@ -28,7 +28,7 @@
 	export let hasQueryFilter: boolean = false;
 
 	const pageController = getContext<NotificationPageController>("notificationPageController");
-	const { repositoryFilterOpen, page } = pageController.stores;
+	const { repositoryFilterOpen, page, repositoryGroups } = pageController.stores;
 	const { selectedRepositories, hasRepositoryFilter, unreadOutsideSelection, totalPages } =
 		pageController.derived;
 
@@ -42,6 +42,8 @@
 	$: title = $hasRepositoryFilter
 		? `Filtering ${$selectedRepositories.length} ${$selectedRepositories.length === 1 ? "repository" : "repositories"}: ${$selectedRepositories.map((r) => r.fullName).join(", ")} (F to change, Shift+F to clear)`
 		: "Filter by repository (F)";
+
+	$: groupCount = $repositoryGroups?.length ?? null;
 
 	function handleToggle() {
 		if ($repositoryFilterOpen) {
@@ -127,7 +129,10 @@
 
 	<div class="flex flex-shrink-0 items-center gap-2">
 		<span class="whitespace-nowrap text-xs text-gray-500 tabular-nums">
-			{#if totalCount === 0}
+			{#if groupCount !== null}
+				{totalCount} in {groupCount}
+				{groupCount === 1 ? "repository" : "repositories"}
+			{:else if totalCount === 0}
 				0 of 0
 			{:else if pageRangeStart === 0}
 				0 of {totalCount}
@@ -139,12 +144,15 @@
 			{/if}
 		</span>
 
-		<CompactPagination
-			page={$page}
-			totalPages={$totalPages}
-			onPrevious={() => pageController.actions.handleGoToPage($page - 1)}
-			onNext={() => pageController.actions.handleGoToPage($page + 1)}
-		/>
+		<!-- Grouped lists are one page: no paging. -->
+		{#if groupCount === null}
+			<CompactPagination
+				page={$page}
+				totalPages={$totalPages}
+				onPrevious={() => pageController.actions.handleGoToPage($page - 1)}
+				onNext={() => pageController.actions.handleGoToPage($page + 1)}
+			/>
+		{/if}
 	</div>
 
 	{#if $repositoryFilterOpen}

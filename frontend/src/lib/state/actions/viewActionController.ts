@@ -42,6 +42,7 @@ import type { RepositoryFilterStore } from "../../stores/repositoryFilterStore";
 import type { ControllerOptions } from "../interfaces/common";
 import type { SharedHelpers } from "./sharedHelpers";
 import type { DebounceManager } from "./debounceManager";
+import { getListGroupingStore } from "$lib/stores/listGroupingStore";
 
 interface StoreCollection {
 	notificationStore: NotificationStore;
@@ -167,10 +168,28 @@ export function createViewActionController(
 
 	function syncFromData(data: ViewPageData): void {
 		viewStore.selectView(normalizeViewId(data.selectedViewId ?? "inbox"));
-		notificationStore.setPageData(data.initialPage);
+		// A load that started before grouping was toggled comes back in the other mode; showing
+		// it would undo the toggle, so fetch the list again in the current mode instead.
+		const grouping = getListGroupingStore();
+		const loadedGrouped = data.initialGroups !== undefined && data.initialGroups !== null;
+		const staleMode = data.initialGroups !== undefined && loadedGrouped !== grouping.isEnabled();
+		// This load replaces the list, so a refresh already in flight must not overwrite it.
+		sharedHelpers.markListReplaced();
+		if (!staleMode) {
+			notificationStore.setPageData(data.initialPage);
+			// Group headers for a view grouped by repository; null for a flat list (and for the
+			// partial data the layout seeds the controller with).
+			grouping.setGroups(
+				data.initialGroups ?? null,
+				data.viewRepositoryDefaultKey ?? null,
+				data.initialGroupsScope ?? null
+			);
+		}
 		paginationStore.setPage(data.initialPageNumber ?? data.initialPage.page);
-		paginationStore.setTotal(data.initialPage.total);
-		paginationStore.setPageSize(data.initialPage.pageSize);
+		if (!staleMode) {
+			paginationStore.setTotal(data.initialPage.total);
+			paginationStore.setPageSize(data.initialPage.pageSize);
+		}
 		queryStore.setSearchTerm(data.initialSearchTerm ?? "");
 
 		const nextQuery = (data as any).initialQuery ?? "";
@@ -198,6 +217,11 @@ export function createViewActionController(
 		debounceManager.clearAll();
 
 		paginationStore.setLoading(false);
+
+		// Refetch a stale-mode load last, once the query and repository filter above are applied.
+		if (staleMode) {
+			void sharedHelpers.refresh();
+		}
 	}
 
 	async function selectViewBySlug(slug: string, shouldInvalidate?: boolean): Promise<void> {

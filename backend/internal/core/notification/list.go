@@ -37,8 +37,14 @@ func normalizedPagination(opts models.ListOptions) (limit, offset int32, page, p
 	}
 	pageSize = min(pageSize, maxListPageSize)
 
-	// With bounded page and pageSize, these conversions are safe
-	limit = int32(pageSize)
-	offset = int32((page - 1) * pageSize)
+	// With bounded page and pageSize, these conversions are safe. The check always holds; it
+	// restates the bounds in the form CodeQL's integer-conversion analysis accepts, a guard
+	// around the conversion. That analysis follows neither min/max nor a clamp whose branches
+	// rejoin before the conversion, and flags the conversion for every caller that parses a
+	// page size from a request.
+	if pageSize <= maxListPageSize && page <= maxListPage {
+		limit = int32(pageSize)
+		offset = int32((page - 1) * pageSize)
+	}
 	return limit, offset, page, pageSize
 }
