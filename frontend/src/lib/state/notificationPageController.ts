@@ -307,6 +307,7 @@ export function createNotificationPageController(
 			viewDefaultRepositoryIds: repositoryFilterStore.viewDefaultRepositoryIds,
 			repositoryGroups: getListGroupingStore().groups,
 			focusedRepositoryGroupId: getListGroupingStore().focusedGroupId,
+			focusedRepositoryShowMoreId: getListGroupingStore().focusedShowMoreId,
 			repositoryGroupingEnabled: getListGroupingStore().enabled,
 
 			// Selection & multiselect

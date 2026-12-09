@@ -235,9 +235,11 @@ export function createOptimisticUpdateHelpers(
 		fallback: Notification | null,
 		opts: { dismissedKey: string; openDetail: boolean; fallbackIndex: number }
 	): Promise<void> {
+		const grouping = getListGroupingStore();
 		const moveFocus =
 			get(keyboardStore.keyboardFocusKey) === null &&
-			get(getListGroupingStore().focusedGroupId) === null;
+			get(grouping.focusedGroupId) === null &&
+			get(grouping.focusedShowMoreId) === null;
 		const openDetail =
 			opts.openDetail && get(detailStore.detailNotificationId) === opts.dismissedKey;
 		if (!moveFocus && !openDetail) return;

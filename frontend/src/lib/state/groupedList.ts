@@ -17,7 +17,7 @@ import { get } from "svelte/store";
 import { browser } from "$app/environment";
 import { fetchGroupedNotifications } from "$lib/api/notifications";
 import type { Notification, NotificationPage, RepositoryGroupSummary } from "$lib/api/types";
-import { getListGroupingStore, groupScope } from "$lib/stores/listGroupingStore";
+import { getListGroupingStore, groupScope, MAX_GROUP_ITEMS } from "$lib/stores/listGroupingStore";
 import { getRepositoryPinsStore } from "$lib/stores/repositoryPinsStore";
 
 /**
@@ -32,6 +32,17 @@ export function pendingRefills(
 ): number {
 	if (group.collapsed || group.total <= group.shown) return 0;
 	return Math.max(0, group.shown - shownNow);
+}
+
+/**
+ * Whether a section offers "Show more": it is expanded and has more notifications than it
+ * last loaded, up to the per-section maximum. Counted against what the section last loaded,
+ * so it does not flicker while a dismissed row is being refilled.
+ */
+export function hasMoreToShow(
+	group: Pick<RepositoryGroupSummary, "collapsed" | "total" | "shown">
+): boolean {
+	return !group.collapsed && Math.min(group.total, MAX_GROUP_ITEMS) > group.shown;
 }
 
 /** A place in one section of a grouped list: the section's repository and a row index in it. */

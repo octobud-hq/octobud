@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Group by repository**: the new toolbar button next to the reading-pane toggle splits the list into one section per repository, so a view spanning many repositories (e.g. all your open PRs) can be scanned repo by repo.
   - Pinned repositories come first, then the most recently active, with ordering preserved until a view change or page reload. 
   - Pin or unpin a repository from its section header (or press `p`), and a section you unpin drops back to its place by activity. Like split view, grouping is a display preference that applies to every view, and a repository you collapse stays collapsed everywhere. 
-  - New keyboard controls: `Shift+L` turns grouping on and off, `j`/`k` move through section headers as well as notifications, `←`/`→` collapse and expand (`←` on a notification collapses its section), `[`/`]` jump between sections, `Enter` toggles the focused header, `+` shows more of the focused section, and `p` pins or unpins it. 
+  - New keyboard controls: `Shift+L` turns grouping on and off, `j`/`k` move through section headers and each section's **Show more** as well as notifications, `←`/`→` collapse and expand (`←` on a notification collapses its section), `[`/`]` jump between sections, `Enter` toggles the focused header (on **Show more**, it loads more and moves on to the first new notification), `+` shows more of the focused section, and `p` pins or unpins it. 
   - Grouped sections always use compact rows. 
 - **Compact notification rows** (`Settings → Preferences`): show each notification on a single line in the regular list, so many more fit on screen.
 

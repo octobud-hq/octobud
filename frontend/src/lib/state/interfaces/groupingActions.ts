@@ -17,9 +17,9 @@
  * Grouping Actions
  *
  * The list's "group by repository" mode. Grouped, the list is an outline: each repository's
- * section header followed by the rows of its expanded section. Keyboard focus moves through
- * headers and rows alike (j/k), jumps header to header ([ ]), and collapses or expands
- * sections (left/right).
+ * section header followed by the rows of its expanded section and, when it has more to load,
+ * its "Show more" button. Keyboard focus moves through all of them (j/k), jumps header to
+ * header ([ ]), and collapses or expands sections (left/right).
  */
 export interface GroupingActions {
 	/** Whether the list on screen is grouped by repository. */
@@ -30,21 +30,25 @@ export interface GroupingActions {
 	toggleRepositoryGrouping: () => Promise<void>;
 	setRepositoryGroupCollapsed: (repositoryId: number, collapsed: boolean) => Promise<void>;
 	setAllRepositoryGroupsCollapsed: (collapsed: boolean) => Promise<void>;
-	/** Load more of a group's notifications. */
+	/**
+	 * Load more of a group's notifications. With the group's "Show more" focused, focus then
+	 * moves on to the first notification it loaded.
+	 */
 	showMoreInRepositoryGroup: (repositoryId: number) => Promise<void>;
 	/**
-	 * The section that has keyboard focus: the focused header's, or the focused row's.
+	 * The section that has keyboard focus: that of the focused header, row or "Show more".
 	 * Null when not grouped or nothing in the list is focused.
 	 */
 	focusedRepositoryGroup: () => import("$lib/api/types").RepositoryGroupSummary | null;
-	/** Give a section header keyboard focus (null clears it). */
+	/** Give a section header keyboard focus (null takes focus off headers and "Show more"). */
 	focusRepositoryGroupHeader: (repositoryId: number | null) => void;
-	/** Move keyboard focus to the next (1) or previous (-1) header or row; false at the end. */
+	/** Move keyboard focus to the next (1) or previous (-1) outline entry; false at the end. */
 	moveRepositoryOutlineFocus: (direction: 1 | -1) => Promise<boolean>;
 	/** Focus the next (1) or previous (-1) section header; false if there is none. */
 	focusAdjacentRepositoryGroup: (direction: 1 | -1) => Promise<boolean>;
 	/**
-	 * Collapse the focused section. On a row, collapse its section and focus its header.
+	 * Collapse the focused section. On a row or "Show more", collapse its section and focus its
+	 * header.
 	 * False when there is nothing to collapse (not grouped, nothing focused).
 	 */
 	collapseFocusedRepositoryGroup: () => Promise<boolean>;

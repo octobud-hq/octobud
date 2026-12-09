@@ -18,7 +18,7 @@
 	import RepositoryFilterBar from "./RepositoryFilterBar.svelte";
 	import RepositoryGroupHeader from "./RepositoryGroupHeader.svelte";
 	import { MAX_GROUP_ITEMS } from "$lib/stores/listGroupingStore";
-	import { pendingRefills } from "$lib/state/groupedList";
+	import { hasMoreToShow, pendingRefills } from "$lib/state/groupedList";
 	import { getNotificationSettingsStore } from "$lib/stores/notificationSettings";
 	import { getContext, tick } from "svelte";
 	import { scrollIntoViewMinimal } from "$lib/utils/scrollIntoViewMinimal";
@@ -44,22 +44,33 @@
 
 	const pageController = getContext<NotificationPageController>("notificationPageController");
 	const { hasRepositoryFilter } = pageController.derived;
-	const { repositoryGroups, focusedRepositoryGroupId, pinnedRepositoryIds, keyboardFocusKey } =
-		pageController.stores;
+	const {
+		repositoryGroups,
+		focusedRepositoryGroupId,
+		focusedRepositoryShowMoreId,
+		pinnedRepositoryIds,
+		keyboardFocusKey,
+	} = pageController.stores;
 	const { compactRows } = getNotificationSettingsStore();
 	// Compact rows sit closer together.
 	$: rowGap = $compactRows ? "space-y-1" : "space-y-2.5";
 
-	// A section header with keyboard focus takes DOM focus and scrolls into view, like a row.
-	$: if ($focusedRepositoryGroupId !== null && scrollContainer) {
-		const repositoryId = $focusedRepositoryGroupId;
+	// A section header or "Show more" with keyboard focus takes DOM focus and scrolls into view,
+	// like a row. Enter on a focused "Show more" is then the browser's click on it.
+	$: if ($focusedRepositoryGroupId !== null)
+		focusSectionControl(headerSelector($focusedRepositoryGroupId));
+	$: if ($focusedRepositoryShowMoreId !== null)
+		focusSectionControl(showMoreSelector($focusedRepositoryShowMoreId));
+
+	const headerSelector = (repositoryId: number) => `[data-group-header="${repositoryId}"]`;
+	const showMoreSelector = (repositoryId: number) => `[data-group-show-more="${repositoryId}"]`;
+
+	function focusSectionControl(selector: string) {
 		void tick().then(() => {
-			const header = scrollContainer?.querySelector<HTMLElement>(
-				`[data-group-header="${repositoryId}"]`
-			);
-			if (header) {
-				scrollIntoViewMinimal(header);
-				header.focus({ preventScroll: true });
+			const control = scrollContainer?.querySelector<HTMLElement>(selector);
+			if (control) {
+				scrollIntoViewMinimal(control);
+				control.focus({ preventScroll: true });
 			}
 		});
 	}
@@ -81,13 +92,16 @@
 		const active = document.activeElement;
 		if (!scrollContainer || (active && active !== document.body)) return;
 		const headerId = $focusedRepositoryGroupId;
+		const showMoreId = $focusedRepositoryShowMoreId;
 		const key = $keyboardFocusKey;
 		const selector =
 			headerId !== null
-				? `[data-group-header="${headerId}"]`
-				: key
-					? `[data-notification-key="${CSS.escape(key)}"]`
-					: null;
+				? headerSelector(headerId)
+				: showMoreId !== null
+					? showMoreSelector(showMoreId)
+					: key
+						? `[data-notification-key="${CSS.escape(key)}"]`
+						: null;
 		if (selector)
 			scrollContainer.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 	}
@@ -267,10 +281,16 @@
 									></div>
 								{/each}
 							</div>
-							{#if remaining > 0}
+							{#if hasMoreToShow(group)}
+								<!-- A stop in j/k like the header (Enter or + loads more, then focus moves on
+								     to the first row it loaded) -->
+								{@const showMoreFocused = $focusedRepositoryShowMoreId === group.repository.id}
 								<button
 									type="button"
-									class="ml-6 rounded-md px-2 py-1 text-xs text-gray-500 transition hover:text-gray-800 dark:hover:text-gray-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40"
+									data-group-show-more={group.repository.id}
+									class="ml-6 rounded-md border px-2 py-1 text-xs transition hover:text-gray-800 dark:hover:text-gray-200 cursor-pointer focus-visible:outline-none {showMoreFocused
+										? 'border-blue-600 text-gray-800 dark:text-gray-200'
+										: 'border-transparent text-gray-500 focus-visible:ring-2 focus-visible:ring-blue-600/40'}"
 									title={`${remaining} more`}
 									on:click={() =>
 										void pageController.actions.showMoreInRepositoryGroup(group.repository.id)}

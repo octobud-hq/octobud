@@ -15,7 +15,24 @@
 
 import { describe, it, expect } from "vitest";
 import type { Notification, RepositoryGroupSummary } from "$lib/api/types";
-import { notificationInSlot, pendingRefills, sectionRefillSlot } from "./groupedList";
+import {
+	hasMoreToShow,
+	notificationInSlot,
+	pendingRefills,
+	sectionRefillSlot,
+} from "./groupedList";
+
+describe("hasMoreToShow", () => {
+	it("is true for an expanded section with more than it loaded", () => {
+		expect(hasMoreToShow({ collapsed: false, total: 12, shown: 8 })).toBe(true);
+		expect(hasMoreToShow({ collapsed: false, total: 8, shown: 8 })).toBe(false);
+	});
+
+	it("is false for a collapsed section and past the per-section maximum", () => {
+		expect(hasMoreToShow({ collapsed: true, total: 12, shown: 0 })).toBe(false);
+		expect(hasMoreToShow({ collapsed: false, total: 500, shown: 200 })).toBe(false);
+	});
+});
 
 describe("pendingRefills", () => {
 	it("holds dismissed slots of a section that has more to show", () => {

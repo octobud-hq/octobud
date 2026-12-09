@@ -48,7 +48,10 @@
 				{ keys: ["⇧G"], description: "Jump to last notification" },
 				{ keys: ["[", "]"], description: "Navigate pages (repository sections when grouped)" },
 				{ keys: ["←", "→"], description: "Collapse / expand repository section (when grouped)" },
-				{ keys: ["+"], description: "Show more in the focused section (when grouped)" },
+				{
+					keys: ["+"],
+					description: "Show more in the focused section (when grouped; also Enter on Show more)",
+				},
 				{ keys: ["P"], description: "Pin / unpin the focused section (when grouped)" },
 				{ keys: ["⇧J", "⇧K"], description: "Navigate views" },
 				{ keys: ["F"], description: "Filter by repository" },

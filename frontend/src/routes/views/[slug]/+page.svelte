@@ -22,7 +22,7 @@
 	import { onMount, onDestroy, tick, getContext } from "svelte";
 	import { get } from "svelte/store";
 	import { sameRepositoryIds } from "$lib/stores/repositoryFilterStore";
-	import { MAX_GROUP_ITEMS } from "$lib/stores/listGroupingStore";
+	import { hasMoreToShow } from "$lib/state/groupedList";
 	import { SvelteSet } from "svelte/reactivity";
 	import { goto, afterNavigate } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -947,7 +947,7 @@
 		registerCommand("showMoreInRepositoryGroup", () => {
 			if (!pageController.actions.canNavigateRepositoryOutline()) return false;
 			const group = pageController.actions.focusedRepositoryGroup();
-			if (!group || group.collapsed || Math.min(group.total, MAX_GROUP_ITEMS) <= group.shown) {
+			if (!group || !hasMoreToShow(group)) {
 				return false;
 			}
 			void pageController.actions.showMoreInRepositoryGroup(group.repository.id);

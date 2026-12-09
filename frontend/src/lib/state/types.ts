@@ -163,6 +163,8 @@ export interface NotificationPageControllerStores {
 	repositoryGroups: Readable<import("$lib/api/types").RepositoryGroupSummary[] | null>;
 	/** The section header with keyboard focus in grouped mode, if any. */
 	focusedRepositoryGroupId: Readable<number | null>;
+	/** The section whose "Show more" has keyboard focus in grouped mode, if any. */
+	focusedRepositoryShowMoreId: Readable<number | null>;
 	/** The saved "group by repository" preference. */
 	repositoryGroupingEnabled: Readable<boolean>;
 

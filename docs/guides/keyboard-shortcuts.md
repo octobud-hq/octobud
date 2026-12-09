@@ -29,7 +29,7 @@ Octobud is designed for keyboard-first navigation. Press `h` at any time to see 
 
 **Repository filter** (opened with `f`): `↑` / `↓` move, `Space` toggles the highlighted repository, `Enter` selects only that repository and closes, `Esc` closes. Type to filter the list; the highlight jumps to the first match. Pin a repository with the pin button on its row to keep it at the top of every repository filter and of the list when it is grouped by repository.
 
-**Grouped by repository** (`Shift + l`): `j` / `k` move through section headers as well as notifications, `←` / `→` collapse and expand the focused section (`←` on a notification collapses its section), `[` / `]` jump between sections instead of pages, `Enter` toggles the focused header, `+` shows more of the focused section, and `p` pins or unpins it.
+**Grouped by repository** (`Shift + l`): `j` / `k` move through section headers and each section's **Show more** as well as notifications, `←` / `→` collapse and expand the focused section (`←` on a notification or **Show more** collapses its section), `[` / `]` jump between sections instead of pages, `Enter` toggles the focused header (on **Show more**, it loads more and moves focus to the first new notification), `+` shows more of the focused section, and `p` pins or unpins it.
 
 ## Recent action history
 

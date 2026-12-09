@@ -70,9 +70,11 @@ export function readGroupingPrefs(storage: Pick<Storage, "getItem">): GroupingPr
  * selection decide what the list contains. A repository you collapse stays collapsed in every
  * view; how far a group was expanded with "Show more" lasts for the session only.
  *
- * `groups` holds the section headers of the list on screen (null when it is not grouped), and
- * `focusedGroupId` the section header that has keyboard focus, if any: in grouped mode j/k
- * move through headers as well as rows.
+ * `groups` holds the section headers of the list on screen (null when it is not grouped).
+ * In grouped mode j/k move through each section's header, its rows and its "Show more"
+ * button; `focusedGroupId` is the section whose header has keyboard focus, and
+ * `focusedShowMoreId` the section whose "Show more" has it. At most one of them is set, and
+ * neither while a row has focus.
  */
 export function createListGroupingStore(storage: Storage | null = browser ? localStorage : null) {
 	const prefs = writable<GroupingPrefs>(
@@ -80,6 +82,7 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 	);
 	const groups = writable<RepositoryGroupSummary[] | null>(null);
 	const focusedGroupId = writable<number | null>(null);
+	const focusedShowMoreId = writable<number | null>(null);
 	let groupsViewKey: string | null = null;
 	let groupsScope: string | null = null;
 	const limits = new Map<number, number>();
@@ -144,11 +147,25 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 		groupsViewKey = value === null ? null : viewKey;
 		groupsScope = value === null ? null : scope;
 		groups.set(value);
-		// A focused header whose group is gone (or grouping turned off) loses focus.
-		const focused = get(focusedGroupId);
-		if (focused !== null && !value?.some((group) => group.repository.id === focused)) {
-			focusedGroupId.set(null);
+		// A focused header or "Show more" whose group is gone (or grouping turned off) loses focus.
+		for (const focus of [focusedGroupId, focusedShowMoreId]) {
+			const focused = get(focus);
+			if (focused !== null && !value?.some((group) => group.repository.id === focused)) {
+				focus.set(null);
+			}
 		}
+	}
+
+	/** Give a section header keyboard focus; null takes focus off headers and "Show more". */
+	function focusGroupHeader(repositoryId: number | null): void {
+		focusedShowMoreId.set(null);
+		focusedGroupId.set(repositoryId);
+	}
+
+	/** Give a section's "Show more" keyboard focus (null clears it). */
+	function focusShowMore(repositoryId: number | null): void {
+		if (repositoryId !== null) focusedGroupId.set(null);
+		focusedShowMoreId.set(repositoryId);
 	}
 
 	/**
@@ -177,7 +194,9 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 		/** The saved preference, which the toolbar toggle reflects. */
 		enabled: derived(prefs, ($prefs) => $prefs.enabled) as Readable<boolean>,
 		focusedGroupId: focusedGroupId as Readable<number | null>,
-		focusGroupHeader: (repositoryId: number | null) => focusedGroupId.set(repositoryId),
+		focusedShowMoreId: focusedShowMoreId as Readable<number | null>,
+		focusGroupHeader,
+		focusShowMore,
 		setGroups,
 		onScreenOrder,
 		isEnabled,

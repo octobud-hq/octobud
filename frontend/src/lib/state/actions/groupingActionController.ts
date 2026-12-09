@@ -22,12 +22,13 @@ import type { NotificationStore } from "../../stores/notificationStore";
 import type { KeyboardStore } from "../../stores/keyboardNavigationStore";
 import type { UIStore } from "../../stores/uiStateStore";
 import type { DetailStore } from "../../stores/detailViewStore";
-import type { RepositoryGroupSummary } from "$lib/api/types";
+import type { Notification, RepositoryGroupSummary } from "$lib/api/types";
 import {
 	GROUP_SHOW_MORE_STEP,
 	MAX_GROUP_ITEMS,
 	type ListGroupingStore,
 } from "../../stores/listGroupingStore";
+import { hasMoreToShow } from "../groupedList";
 
 interface StoreCollection {
 	notificationStore: NotificationStore;
@@ -36,16 +37,24 @@ interface StoreCollection {
 	detailStore: DetailStore;
 }
 
-/** One focusable entry of the grouped list: a section header, or a row (index into items). */
-type OutlineEntry = { kind: "header"; repositoryId: number } | { kind: "row"; index: number };
+/**
+ * One focusable entry of the grouped list: a section header, a row (index into items), or a
+ * section's "Show more" button, after its rows.
+ */
+type OutlineEntry =
+	| { kind: "header"; repositoryId: number }
+	| { kind: "row"; index: number }
+	| { kind: "more"; repositoryId: number };
+
+const keyOf = (notification: Notification) => notification.githubId ?? notification.id;
 
 /**
  * Grouping Action Controller
  *
  * Grouped, the list is one page holding each expanded section's newest notifications in group
  * order (see loadGroupedPage), so changing what a section shows is a refresh with new group
- * options. Keyboard focus is either a row (the keyboard store) or a section header (the
- * grouping store), never both.
+ * options. Keyboard focus is on one of a row (the keyboard store), a section header or a
+ * section's "Show more" (the grouping store), never more than one.
  */
 export function createGroupingActionController(
 	stores: StoreCollection,
@@ -56,10 +65,27 @@ export function createGroupingActionController(
 ): GroupingActions {
 	const { notificationStore, keyboardStore, uiStore, detailStore } = stores;
 
-	// Focusing a row (j/k, a click, auto-advance after an action) takes focus off any header.
+	// Focusing a row (j/k, a click, auto-advance after an action) takes focus off any header or
+	// "Show more".
 	keyboardStore.keyboardFocusKey.subscribe((key) => {
 		if (key !== null) {
 			grouping.focusGroupHeader(null);
+		}
+	});
+
+	// Sections whose "Show more" was activated from the keyboard and is still loading; focus
+	// moves on to what it loads once it lands (see showMoreInRepositoryGroup).
+	const showMoreLoading = new Set<number>();
+
+	// A focused "Show more" can go away under the focus: a refresh found nothing more to show,
+	// or the section was collapsed. Focus then moves to the end of the section, so it stays
+	// visible and j/k carry on from there.
+	grouping.groups.subscribe((groups) => {
+		const repositoryId = get(grouping.focusedShowMoreId);
+		if (repositoryId === null || showMoreLoading.has(repositoryId)) return;
+		const group = groups?.find((g) => g.repository.id === repositoryId);
+		if (group && !hasMoreToShow(group)) {
+			void focusEntry(lastEntryOfSection(outline(), repositoryId), { openDetail: false });
 		}
 	});
 
@@ -86,15 +112,31 @@ export function createGroupingActionController(
 					entries.push({ kind: "row", index });
 				}
 			});
+			if (hasMoreToShow(group)) {
+				entries.push({ kind: "more", repositoryId: group.repository.id });
+			}
 		}
 		return entries;
 	}
 
-	/** Position of the focused header or row in the outline, or -1. */
+	/** A section's last row in the outline, or its header if it shows none. */
+	function lastEntryOfSection(entries: OutlineEntry[], repositoryId: number): OutlineEntry {
+		const items = get(notificationStore.pageData).items;
+		const rows = entries.filter(
+			(entry) => entry.kind === "row" && items[entry.index]?.repositoryId === repositoryId
+		);
+		return rows[rows.length - 1] ?? { kind: "header", repositoryId };
+	}
+
+	/** Position of the focused header, row or "Show more" in the outline, or -1. */
 	function focusPosition(entries: OutlineEntry[]): number {
 		const header = get(grouping.focusedGroupId);
 		if (header !== null) {
 			return entries.findIndex((entry) => entry.kind === "header" && entry.repositoryId === header);
+		}
+		const showMore = get(grouping.focusedShowMoreId);
+		if (showMore !== null) {
+			return entries.findIndex((entry) => entry.kind === "more" && entry.repositoryId === showMore);
 		}
 		let index = get(keyboardStore.keyboardFocusIndex);
 		if (index === null) {
@@ -109,15 +151,25 @@ export function createGroupingActionController(
 			: entries.findIndex((entry) => entry.kind === "row" && entry.index === index);
 	}
 
-	async function focusEntry(entry: OutlineEntry): Promise<void> {
+	/**
+	 * Give an outline entry keyboard focus. Landing on a row opens it when the reading pane is
+	 * showing (as j/k do), unless `openDetail` is false: focus moved for the user rather than
+	 * by them shouldn't change what they are reading.
+	 */
+	async function focusEntry(entry: OutlineEntry, { openDetail = true } = {}): Promise<void> {
 		if (entry.kind === "header") {
 			keyboardStore.resetFocus();
 			grouping.focusGroupHeader(entry.repositoryId);
 			return;
 		}
+		if (entry.kind === "more") {
+			keyboardStore.resetFocus();
+			grouping.focusShowMore(entry.repositoryId);
+			return;
+		}
 		grouping.focusGroupHeader(null);
 		keyboardStore.focusAt(entry.index);
-		if (get(uiStore.splitModeEnabled) || get(detailStore.detailOpen)) {
+		if (openDetail && (get(uiStore.splitModeEnabled) || get(detailStore.detailOpen))) {
 			const notification = get(notificationStore.pageData).items[entry.index];
 			if (notification) {
 				await detailActions.handleOpenInlineDetail(notification);
@@ -153,10 +205,11 @@ export function createGroupingActionController(
 		const groups = get(grouping.groups);
 		if (!groups || groups.length === 0) return;
 		if (collapsed) {
-			// Keep focus in the outline: a focused row's section header takes it over.
-			const focused = get(keyboardStore.focusedNotification);
-			if (focused?.repositoryId !== undefined) {
-				await focusEntry({ kind: "header", repositoryId: focused.repositoryId });
+			// Keep focus in the outline: the section header of a focused row or "Show more" takes
+			// it over.
+			const section = focusedSectionBelowHeader();
+			if (section !== null) {
+				await focusEntry({ kind: "header", repositoryId: section });
 			}
 		}
 		grouping.setCollapsed(
@@ -167,21 +220,55 @@ export function createGroupingActionController(
 	}
 
 	async function showMoreInRepositoryGroup(repositoryId: number): Promise<void> {
-		const shown = get(notificationStore.pageData).items.filter(
-			(item) => item.repositoryId === repositoryId
-		).length;
+		const sectionRows = () =>
+			get(notificationStore.pageData).items.filter((item) => item.repositoryId === repositoryId);
+		const before = sectionRows();
 		// Step from what was last requested, so pressing + again before the refresh lands
 		// still loads another step.
-		const base = Math.max(shown, grouping.groupLimit(repositoryId) ?? 0);
+		const base = Math.max(before.length, grouping.groupLimit(repositoryId) ?? 0);
 		grouping.setGroupLimit(repositoryId, Math.min(base + GROUP_SHOW_MORE_STEP, MAX_GROUP_ITEMS));
-		await sharedHelpers.refresh();
+
+		// Activated on the section's "Show more" (Enter, or +): once the rows land, focus moves
+		// on to the first one it loaded, as if j had stepped past the button into them.
+		const fromShowMore = get(grouping.focusedShowMoreId) === repositoryId;
+		if (fromShowMore) showMoreLoading.add(repositoryId);
+		try {
+			await sharedHelpers.refresh();
+		} finally {
+			if (fromShowMore) showMoreLoading.delete(repositoryId);
+		}
+		// Focus the user moved while it loaded stays where they put it.
+		if (!fromShowMore || get(grouping.focusedShowMoreId) !== repositoryId) return;
+
+		const after = sectionRows();
+		const last = before[before.length - 1];
+		const lastIndex = last ? after.findIndex((n) => keyOf(n) === keyOf(last)) : -1;
+		const next = after[lastIndex === -1 ? before.length : lastIndex + 1];
+		if (next) {
+			await focusEntry({ kind: "row", index: get(notificationStore.pageData).items.indexOf(next) });
+			return;
+		}
+		// Nothing new arrived (the section shrank meanwhile, or a newer refresh replaced this
+		// one): focus stays on "Show more" if it is still there, else moves to the section's end.
+		const entries = outline();
+		if (!entries.some((entry) => entry.kind === "more" && entry.repositoryId === repositoryId)) {
+			await focusEntry(lastEntryOfSection(entries, repositoryId), { openDetail: false });
+		}
+	}
+
+	/** The section of a focused row or "Show more", or null (a header or nothing is focused). */
+	function focusedSectionBelowHeader(): number | null {
+		return (
+			get(grouping.focusedShowMoreId) ??
+			get(keyboardStore.focusedNotification)?.repositoryId ??
+			null
+		);
 	}
 
 	function focusedRepositoryGroup(): RepositoryGroupSummary | null {
 		const groups = get(grouping.groups);
 		if (!groups) return null;
-		const repositoryId =
-			get(grouping.focusedGroupId) ?? get(keyboardStore.focusedNotification)?.repositoryId;
+		const repositoryId = get(grouping.focusedGroupId) ?? focusedSectionBelowHeader();
 		return groups.find((group) => group.repository.id === repositoryId) ?? null;
 	}
 
@@ -232,10 +319,11 @@ export function createGroupingActionController(
 			}
 			return true;
 		}
-		const focused = get(keyboardStore.focusedNotification);
-		if (focused?.repositoryId === undefined) return false;
-		await focusEntry({ kind: "header", repositoryId: focused.repositoryId });
-		await setRepositoryGroupCollapsed(focused.repositoryId, true);
+		// On a row or "Show more": collapse its section and move to the header.
+		const section = focusedSectionBelowHeader();
+		if (section === null) return false;
+		await focusEntry({ kind: "header", repositoryId: section });
+		await setRepositoryGroupCollapsed(section, true);
 		return true;
 	}
 

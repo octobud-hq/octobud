@@ -87,6 +87,29 @@ describe("listGroupingStore", () => {
 		store.setGroups([group(1)], "inbox", "scope");
 
 		expect(get(store.focusedGroupId)).toBeNull();
+
+		store.focusShowMore(1);
+		store.setGroups([group(2)], "inbox", "scope");
+		expect(get(store.focusedShowMoreId)).toBeNull();
+	});
+
+	it("gives focus to one header or one Show more at a time", () => {
+		const store = createListGroupingStore(null);
+
+		store.focusGroupHeader(1);
+		store.focusShowMore(2);
+		expect(get(store.focusedGroupId)).toBeNull();
+		expect(get(store.focusedShowMoreId)).toBe(2);
+
+		store.focusGroupHeader(3);
+		expect(get(store.focusedShowMoreId)).toBeNull();
+		expect(get(store.focusedGroupId)).toBe(3);
+
+		// No header (a row took focus): neither keeps it.
+		store.focusShowMore(4);
+		store.focusGroupHeader(null);
+		expect(get(store.focusedGroupId)).toBeNull();
+		expect(get(store.focusedShowMoreId)).toBeNull();
 	});
 });
 

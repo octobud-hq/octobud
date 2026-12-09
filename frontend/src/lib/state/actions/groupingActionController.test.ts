@@ -58,34 +58,43 @@ function group(id: number, total: number, collapsed = false): RepositoryGroupSum
 }
 
 /**
- * Outline: header 1, a1, a2, header 2 (collapsed, no rows), header 3, c1.
- * `refresh` re-derives the groups' collapsed flags from the store's choices, like the server.
+ * Outline: header 1, a1, a2, header 2 (collapsed, no rows), header 3, c1. With group1Total
+ * above 2, section 1 has more to show: its "Show more" follows a2.
+ * `refresh` re-derives the groups' collapsed flags from the store's choices and loads as many
+ * of section 1's notifications (a1, a2, a3, ...) as its limit asks for, like the server.
  */
-function setup({ splitMode = false, detailOpen = false } = {}) {
-	const items = [notification("a1", 1), notification("a2", 1), notification("c1", 3)];
+function setup({ splitMode = false, detailOpen = false, group1Total = 2 } = {}) {
+	const sectionOne = (count: number) =>
+		Array.from({ length: count }, (_, i) => notification(`a${i + 1}`, 1));
+	const items = [...sectionOne(2), notification("c1", 3)];
 	const notificationStore = createNotificationStore({ items, total: 4, page: 1, pageSize: 4 });
 	const keyboardStore = createKeyboardNavigationStore(notificationStore);
 	const detailStore = createDetailViewStore(notificationStore);
 	if (detailOpen) detailStore.openDetail("gh-a1");
 	const grouping = createListGroupingStore(null);
-	const initial = [group(1, 2), group(2, 1, true), group(3, 1)];
+	const initial = [{ ...group(1, group1Total), shown: 2 }, group(2, 1, true), group(3, 1)];
 	grouping.setGroups(initial, "inbox", "scope");
+	const applyRefresh = () => {
+		const { collapsedIds, expandedIds, limits } = grouping.requestOptions();
+		const shownInOne = Math.min(limits[1] ?? 2, group1Total);
+		const loaded = [...sectionOne(shownInOne), notification("c1", 3)];
+		notificationStore.setPageData({ items: loaded, total: loaded.length, page: 1, pageSize: 50 });
+		grouping.setGroups(
+			initial.map((g) => ({
+				...g,
+				shown: g.repository.id === 1 ? shownInOne : g.shown,
+				collapsed: collapsedIds.includes(g.repository.id)
+					? true
+					: expandedIds.includes(g.repository.id)
+						? false
+						: g.collapsed,
+			})),
+			"inbox",
+			"scope"
+		);
+	};
 	const sharedHelpers = {
-		refresh: vi.fn(async () => {
-			const { collapsedIds, expandedIds } = grouping.requestOptions();
-			grouping.setGroups(
-				initial.map((g) => ({
-					...g,
-					collapsed: collapsedIds.includes(g.repository.id)
-						? true
-						: expandedIds.includes(g.repository.id)
-							? false
-							: g.collapsed,
-				})),
-				"inbox",
-				"scope"
-			);
-		}),
+		refresh: vi.fn(async () => applyRefresh()),
 	} as unknown as SharedHelpers;
 	const detailActions = { handleOpenInlineDetail: vi.fn(async () => {}) };
 	const controller = createGroupingActionController(
@@ -102,9 +111,21 @@ function setup({ splitMode = false, detailOpen = false } = {}) {
 	);
 	const focus = () => {
 		const header = get(grouping.focusedGroupId);
-		return header !== null ? `header ${header}` : get(keyboardStore.keyboardFocusKey);
+		const showMore = get(grouping.focusedShowMoreId);
+		if (header !== null) return `header ${header}`;
+		if (showMore !== null) return `more ${showMore}`;
+		return get(keyboardStore.keyboardFocusKey);
 	};
-	return { items, keyboardStore, grouping, sharedHelpers, detailActions, controller, focus };
+	return {
+		items,
+		keyboardStore,
+		grouping,
+		sharedHelpers,
+		applyRefresh,
+		detailActions,
+		controller,
+		focus,
+	};
 }
 
 describe("groupingActionController", () => {
@@ -217,5 +238,121 @@ describe("groupingActionController", () => {
 		await t.controller.showMoreInRepositoryGroup(1);
 
 		expect(t.grouping.requestOptions().limits).toEqual({ 1: 12 });
+	});
+
+	describe("Show more", () => {
+		/** Walk j/k until focus is on section 1's "Show more" (header 1, a1, a2, more 1). */
+		async function focusShowMore(t: ReturnType<typeof setup>) {
+			for (let i = 0; i < 4; i++) await t.controller.moveRepositoryOutlineFocus(1);
+			expect(t.focus()).toBe("more 1");
+		}
+
+		it("is a j/k stop after the rows of a section with more to show", async () => {
+			const t = setup({ group1Total: 4 });
+			const visited: Array<string | null> = [];
+			while (await t.controller.moveRepositoryOutlineFocus(1)) {
+				visited.push(t.focus());
+			}
+			expect(visited).toEqual([
+				"header 1",
+				"gh-a1",
+				"gh-a2",
+				"more 1",
+				"header 2",
+				"header 3",
+				"gh-c1",
+			]);
+
+			await t.controller.moveRepositoryOutlineFocus(-1); // header 3
+			await t.controller.moveRepositoryOutlineFocus(-1); // header 2
+			await t.controller.moveRepositoryOutlineFocus(-1);
+			expect(t.focus()).toBe("more 1");
+		});
+
+		it("moves focus to the first row it loaded when activated from the keyboard", async () => {
+			const t = setup({ group1Total: 4 });
+			await focusShowMore(t);
+
+			await t.controller.showMoreInRepositoryGroup(1);
+
+			expect(t.grouping.requestOptions().limits).toEqual({ 1: 12 });
+			expect(t.focus()).toBe("gh-a3");
+		});
+
+		it("opens the row it moves to in split mode, as j does", async () => {
+			const t = setup({ group1Total: 4, splitMode: true });
+			await focusShowMore(t);
+			t.detailActions.handleOpenInlineDetail.mockClear();
+
+			await t.controller.showMoreInRepositoryGroup(1);
+
+			expect(t.detailActions.handleOpenInlineDetail).toHaveBeenCalledWith(
+				expect.objectContaining({ id: "a3" })
+			);
+		});
+
+		it("leaves focus alone when used with focus elsewhere (a click)", async () => {
+			const t = setup({ group1Total: 4 });
+			t.keyboardStore.focusAt(0); // a1
+
+			await t.controller.showMoreInRepositoryGroup(1);
+
+			expect(t.focus()).toBe("gh-a1");
+		});
+
+		it("keeps focus where the user moved it while loading", async () => {
+			const t = setup({ group1Total: 4 });
+			await focusShowMore(t);
+			vi.mocked(t.sharedHelpers.refresh).mockImplementationOnce(async () => {
+				await t.controller.moveRepositoryOutlineFocus(-1); // k, back to a2
+				t.applyRefresh();
+			});
+
+			await t.controller.showMoreInRepositoryGroup(1);
+
+			expect(t.focus()).toBe("gh-a2");
+		});
+
+		it("stays focused when nothing new arrived and there is still more", async () => {
+			const t = setup({ group1Total: 4 });
+			await focusShowMore(t);
+			vi.mocked(t.sharedHelpers.refresh).mockImplementationOnce(async () => {});
+
+			await t.controller.showMoreInRepositoryGroup(1);
+
+			expect(t.focus()).toBe("more 1");
+		});
+
+		it("hands focus to the section's last row when it goes away, without opening it", async () => {
+			const t = setup({ group1Total: 4, splitMode: true });
+			t.grouping.focusShowMore(1);
+
+			// A background refresh finds the section now shows everything it has.
+			t.grouping.setGroups(
+				[group(1, 2), group(2, 1, true), group(3, 1)].map((g) => ({ ...g })),
+				"inbox",
+				"scope"
+			);
+
+			expect(t.focus()).toBe("gh-a2");
+			expect(t.detailActions.handleOpenInlineDetail).not.toHaveBeenCalled();
+		});
+
+		it("collapses its section with ← and moves focus to the header", async () => {
+			const t = setup({ group1Total: 4 });
+			await focusShowMore(t);
+
+			expect(await t.controller.collapseFocusedRepositoryGroup()).toBe(true);
+
+			expect(t.focus()).toBe("header 1");
+			expect(t.grouping.requestOptions().collapsedIds).toEqual([1]);
+		});
+
+		it("counts as focus in its section (for + and p)", async () => {
+			const t = setup({ group1Total: 4 });
+			await focusShowMore(t);
+
+			expect(t.controller.focusedRepositoryGroup()?.repository.id).toBe(1);
+		});
 	});
 });
