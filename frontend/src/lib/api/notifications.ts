@@ -24,6 +24,7 @@ import type {
 	NotificationViewFilter,
 	NotificationTimelineResponse,
 	RepositoryCount,
+	RepositoryGroup,
 	TimelineReviewComment,
 } from "./types";
 import { constructGitHubHtmlUrl } from "$lib/utils/githubUrls";
@@ -243,6 +244,50 @@ const buildFilterParams = (filters: NotificationViewFilter[] = []): Notification
 			(filter) => filter.field.length > 0 && filter.operator.length > 0 && filter.value.length > 0
 		);
 
+/**
+ * Build the error for a failed list request. A proxy error (the Vite dev proxy answering
+ * 500/502/503 because the backend is down) becomes ApiUnreachableError, so the page shows the
+ * full-screen "unreachable" state; anything else becomes an ApiError with the server's message.
+ */
+async function listErrorFromResponse(response: Response, fallback: string): Promise<Error> {
+	// Try to extract error message + code from response
+	let errorMessage = `${fallback} (${response.status})`;
+	let errorCode: string | null = null;
+	let responseText = "";
+	let isValidJson = false;
+	try {
+		// First get raw text to check for proxy errors
+		responseText = await response.text();
+		// Try to parse as JSON
+		const errorData: { error?: string; code?: string } = JSON.parse(responseText);
+		isValidJson = true;
+		if (errorData.error) {
+			errorMessage = errorData.error;
+		}
+		if (errorData.code) {
+			errorCode = errorData.code;
+		}
+	} catch {
+		// If JSON parsing fails, responseText might contain proxy error
+		if (responseText) {
+			errorMessage = responseText;
+		}
+	}
+
+	// Check if this is a proxy connection error (backend unreachable)
+	// This happens when Vite proxy can't connect to the backend and returns 500/502/503
+	// Also treat empty responses or non-JSON responses on 500 as proxy errors
+	const isProxyError =
+		(response.status === 500 || response.status === 502 || response.status === 503) &&
+		(!responseText || !isValidJson || isProxyConnectionError(responseText || errorMessage));
+
+	if (isProxyError) {
+		return new ApiUnreachableError();
+	}
+
+	return new ApiError(errorMessage, response.status, errorCode);
+}
+
 export async function fetchNotifications(
 	params: FetchNotificationsParams = {},
 	fetchImpl?: typeof fetch
@@ -271,42 +316,7 @@ export async function fetchNotifications(
 	const url = `/api/notifications?${searchParams.toString()}`;
 	const response = await fetchWithAuth(url, {}, fetchImpl);
 	if (!response.ok) {
-		// Try to extract error message + code from response
-		let errorMessage = `Failed to load notifications (${response.status})`;
-		let errorCode: string | null = null;
-		let responseText = "";
-		let isValidJson = false;
-		try {
-			// First get raw text to check for proxy errors
-			responseText = await response.text();
-			// Try to parse as JSON
-			const errorData: { error?: string; code?: string } = JSON.parse(responseText);
-			isValidJson = true;
-			if (errorData.error) {
-				errorMessage = errorData.error;
-			}
-			if (errorData.code) {
-				errorCode = errorData.code;
-			}
-		} catch {
-			// If JSON parsing fails, responseText might contain proxy error
-			if (responseText) {
-				errorMessage = responseText;
-			}
-		}
-
-		// Check if this is a proxy connection error (backend unreachable)
-		// This happens when Vite proxy can't connect to the backend and returns 500/502/503
-		// Also treat empty responses or non-JSON responses on 500 as proxy errors
-		const isProxyError =
-			(response.status === 500 || response.status === 502 || response.status === 503) &&
-			(!responseText || !isValidJson || isProxyConnectionError(responseText || errorMessage));
-
-		if (isProxyError) {
-			throw new ApiUnreachableError();
-		}
-
-		throw new ApiError(errorMessage, response.status, errorCode);
+		throw await listErrorFromResponse(response, "Failed to load notifications");
 	}
 
 	const payload: {
@@ -325,9 +335,77 @@ export async function fetchNotifications(
 	};
 }
 
+export interface FetchGroupedNotificationsParams {
+	query: string;
+	/** The repository filter; limits the groups to these repositories. */
+	repositoryIds?: readonly number[];
+	/** Ordered first, in this order. */
+	pinnedIds?: readonly number[];
+	/**
+	 * The unpinned groups' current on-screen order, which the server keeps; groups not in it
+	 * are placed among them by activity.
+	 */
+	previousOrder?: readonly number[];
+	collapsedIds?: readonly number[];
+	expandedIds?: readonly number[];
+	/** Per-repository item counts for groups showing more than the default. */
+	limits?: Readonly<Record<number, number>>;
+}
+
+/**
+ * Fetch the notifications matching `query` grouped by repository: groups ordered pinned first,
+ * then by latest activity, each expanded group with its newest notifications.
+ */
+export async function fetchGroupedNotifications(
+	params: FetchGroupedNotificationsParams,
+	fetchImpl?: typeof fetch
+): Promise<{ groups: RepositoryGroup[]; total: number }> {
+	const searchParams = new URLSearchParams();
+	searchParams.set("query", params.query);
+	const lists: Array<[string, readonly number[] | undefined]> = [
+		["repos", params.repositoryIds],
+		["pinned", params.pinnedIds],
+		["order", params.previousOrder],
+		["collapsed", params.collapsedIds],
+		["expanded", params.expandedIds],
+	];
+	for (const [name, ids] of lists) {
+		if (ids && ids.length > 0) {
+			searchParams.set(name, ids.join(","));
+		}
+	}
+	const limits = Object.entries(params.limits ?? {});
+	if (limits.length > 0) {
+		searchParams.set("limits", limits.map(([id, count]) => `${id}:${count}`).join(","));
+	}
+
+	const response = await fetchWithAuth(
+		`/api/notifications/grouped?${searchParams.toString()}`,
+		{},
+		fetchImpl
+	);
+	if (!response.ok) {
+		throw await listErrorFromResponse(response, "Failed to load notifications");
+	}
+
+	const payload: {
+		groups?: Array<
+			Omit<RepositoryGroup, "notifications"> & {
+				notifications?: BackendNotificationResponse[];
+			}
+		>;
+		total?: number;
+	} = await response.json();
+	const groups = (payload.groups ?? []).map((group) => ({
+		...group,
+		notifications: (group.notifications ?? []).map(fromBackendNotification),
+	}));
+	return { groups, total: payload.total ?? 0 };
+}
+
 /**
  * Fetch the repositories that have notifications matching `query`, with total and unread
- * counts, ordered by unread, then total, then name. Backs the repository selector above
+ * counts, ordered by latest activity, then name. Backs the repository selector above
  * the list. The query should be the base query without any repository filter, so every
  * candidate repository is returned. `includeIds` (the selected and pinned repositories)
  * are returned even with zero matches, so the client never has to remember identities.

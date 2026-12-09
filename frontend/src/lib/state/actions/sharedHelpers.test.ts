@@ -127,6 +127,7 @@ describe("SharedHelpers", () => {
 
 			expect(fetchNotifications).toHaveBeenCalledWith({
 				page: 1,
+				pageSize: 30,
 				filters: {
 					query: undefined,
 					filters: [],
@@ -136,6 +137,27 @@ describe("SharedHelpers", () => {
 			expect(paginationStore.setTotal).toHaveBeenCalledWith(1);
 			expect(paginationStore.setPageSize).toHaveBeenCalledWith(50);
 			expect(options.onAfterRefresh).toHaveBeenCalled();
+		});
+
+		it("ignores an older refresh that finishes after a newer one", async () => {
+			const page = (title: string) => ({
+				items: [{ id: title, githubId: title, subjectTitle: title } as never],
+				total: 1,
+				page: 1,
+				pageSize: 50,
+			});
+			let resolveSlow: (value: ReturnType<typeof page>) => void = () => {};
+			vi.mocked(fetchNotifications)
+				.mockImplementationOnce(() => new Promise((resolve) => (resolveSlow = resolve)))
+				.mockResolvedValueOnce(page("newer"));
+
+			const slow = helpers.refresh();
+			await helpers.refresh();
+			resolveSlow(page("older"));
+			await slow;
+
+			expect(notificationStore.setPageData).toHaveBeenCalledTimes(1);
+			expect(notificationStore.setPageData).toHaveBeenCalledWith(page("newer"));
 		});
 
 		it("uses current page and query from stores", async () => {
@@ -153,6 +175,7 @@ describe("SharedHelpers", () => {
 
 			expect(fetchNotifications).toHaveBeenCalledWith({
 				page: 2,
+				pageSize: 30,
 				filters: {
 					query: "repo:cli",
 					filters: [],
@@ -182,6 +205,7 @@ describe("SharedHelpers", () => {
 
 			expect(fetchNotifications).toHaveBeenCalledWith({
 				page: 1,
+				pageSize: 30,
 				repositoryIds: [7, 9],
 				filters: {
 					query: "in:inbox",

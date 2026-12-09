@@ -31,6 +31,7 @@ export type { NotificationActions } from "./notificationActions";
 export type { KeyboardShortcutActions } from "./keyboardShortcutActions";
 export type { BulkActions } from "./bulkActions";
 export type { RepositoryFilterActions } from "./repositoryFilterActions";
+export type { GroupingActions } from "./groupingActions";
 export type { NavigationState, NavigateOptions, ControllerOptions } from "./common";
 
 // Import all interfaces to ensure they're available for the composed interface
@@ -44,6 +45,7 @@ import type { NotificationActions } from "./notificationActions";
 import type { KeyboardShortcutActions } from "./keyboardShortcutActions";
 import type { BulkActions } from "./bulkActions";
 import type { RepositoryFilterActions } from "./repositoryFilterActions";
+import type { GroupingActions } from "./groupingActions";
 
 /**
  * NotificationPageControllerActions
@@ -60,7 +62,8 @@ export interface NotificationPageControllerActions
 		NotificationActions,
 		KeyboardShortcutActions,
 		BulkActions,
-		RepositoryFilterActions {
+		RepositoryFilterActions,
+		GroupingActions {
 	// Pending mark-read tracking (prevents polling from overwriting optimistic reads)
 	addPendingMarkRead: (id: string) => void;
 	removePendingMarkRead: (id: string) => void;

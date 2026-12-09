@@ -47,6 +47,8 @@ type RepositoryNotificationCount struct {
 	HTMLURL        sql.NullString
 	Total          int64
 	Unread         int64
+	// LatestActivityAt is the newest effective sort date among the matching notifications.
+	LatestActivityAt sql.NullString
 }
 
 // BulkSnoozeNotificationsByQueryParams contains the parameters for snoozing by query

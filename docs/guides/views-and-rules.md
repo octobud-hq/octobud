@@ -92,6 +92,14 @@ A view can remember a set of repositories to show by default. Open the repositor
 
 When you open the view it starts scoped to those repositories. The selector still lists every repository with unread counts, and the bar shows how many unread notifications are in repositories outside the selection, so nothing is hidden for good. Pick other repositories at any time, or use **Reset to default** in the selector to go back. Sidebar badges always count the whole view, not just the default repositories.
 
+### Grouping by Repository
+
+The toolbar button next to the reading-pane toggle groups the list by repository: one section per repository, pinned repositories first (in the order you pinned them), then the most recently active, the same order the repository selector uses. Pin or unpin a repository with the pin button on its section header or on its row in the repository selector. Sections keep their place while you work in a view, so archiving or reading notifications doesn't move them; a section you unpin goes back to its place by activity. Each section shows its unread and total counts and its newest notifications; **Show more** loads the rest, and clicking a header collapses or expands it. Grouping is a display preference like split view: it applies to every view, and a repository you collapse stays collapsed everywhere.
+
+With the keyboard, `Shift+L` turns grouping on and off, `j` and `k` move through section headers as well as notifications, `←` and `→` collapse and expand the focused section (`←` on a notification collapses its section and moves to the header), `[` and `]` jump between sections, Enter toggles the focused header, `+` shows more of the focused section, and `p` pins or unpins it. The command palette has **Collapse all sections** and **Expand all sections**.
+
+Grouped sections always use compact rows: one line per notification, with the author's avatar, tags as color dots, a snooze icon showing the time left, and the reason only when it asks something of you (a review request, a mention, an assignment, an approval request or a security alert). To use compact rows in the regular list too, turn on **Compact notification rows** in Settings → Preferences.
+
 ### Managing Views
 
 - **Reorder** - Drag and drop views in the sidebar

@@ -29,7 +29,7 @@
 	const pageController = getContext<NotificationPageController>("notificationPageController");
 
 	// Get stores from controller for navigation state
-	const { pageData, detailNotificationId } = pageController.stores;
+	const { pageData, detailNotificationId, repositoryGroups } = pageController.stores;
 
 	export let notification: Notification;
 	export let isSplitView: boolean = false;
@@ -400,8 +400,9 @@
 		</div>
 	</div>
 
-	<!-- Right side: Navigation -->
-	{#if totalCount > 0 && currentIndex !== null}
+	<!-- Right side: Navigation. Hidden when grouped by repository: "next" and "N of M" have no
+	     clear meaning across sections (and in single mode the list isn't there to show it). -->
+	{#if totalCount > 0 && currentIndex !== null && $repositoryGroups === null}
 		<div class="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
 			<span class="font-medium">
 				{displayIndex} of {totalCount}

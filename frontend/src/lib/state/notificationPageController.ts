@@ -43,6 +43,8 @@ import { createNotificationActionController } from "./actions/notificationAction
 import { createBulkActionController } from "./actions/bulkActionController";
 import { createRepositoryFilterActionController } from "./actions/repositoryFilterActionController";
 import { createKeyboardShortcutActionController } from "./actions/keyboardShortcutActionController";
+import { createGroupingActionController } from "./actions/groupingActionController";
+import { getListGroupingStore } from "../stores/listGroupingStore";
 
 /**
  * V2 Notification Page Controller
@@ -215,6 +217,14 @@ export function createNotificationPageController(
 		sharedHelpers
 	);
 
+	const groupingActions = createGroupingActionController(
+		{ notificationStore, keyboardStore, uiStore, detailStore },
+		getListGroupingStore(),
+		options,
+		sharedHelpers,
+		detailActions
+	);
+
 	// Create keyboard shortcut controller with notification actions
 	const keyboardShortcutActions = createKeyboardShortcutActionController(
 		keyboardStore,
@@ -252,6 +262,8 @@ export function createNotificationPageController(
 		...bulkActions,
 		// Repository filter actions
 		...repositoryFilterActions,
+		// Group by repository
+		...groupingActions,
 		// UI state actions (exposed directly from store)
 		toggleSidebar: uiStore.toggleSidebar,
 		openSnoozeDropdown: uiStore.openSnoozeDropdown,
@@ -293,6 +305,9 @@ export function createNotificationPageController(
 			repositoryFilterOpen: repositoryFilterStore.dropdownOpen,
 			pinnedRepositoryIds: repositoryPinsStore.pinnedRepositoryIds,
 			viewDefaultRepositoryIds: repositoryFilterStore.viewDefaultRepositoryIds,
+			repositoryGroups: getListGroupingStore().groups,
+			focusedRepositoryGroupId: getListGroupingStore().focusedGroupId,
+			repositoryGroupingEnabled: getListGroupingStore().enabled,
 
 			// Selection & multiselect
 			selectedIds: selectionStore.selectedIds,

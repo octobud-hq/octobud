@@ -83,3 +83,22 @@ export function formatSnoozeMessage(snoozedUntil: string, snoozedAt?: string): s
 		}
 	}
 }
+
+/**
+ * Time left on a snooze, as compact rows show it next to a snooze icon: "45m", "6h", "6d",
+ * "3w", in whole units (six days and an hour reads "6d"; under a minute reads "1m"). Null once
+ * the snooze has ended, when the notification is back in the list.
+ */
+export function formatSnoozeShort(snoozedUntil: string, now: Date = new Date()): string | null {
+	const remainingMs = new Date(snoozedUntil).getTime() - now.getTime();
+	if (!(remainingMs > 0)) {
+		return null;
+	}
+	const minutes = Math.max(1, Math.floor(remainingMs / 60_000));
+	if (minutes < 60) return `${minutes}m`;
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) return `${hours}h`;
+	const days = Math.floor(hours / 24);
+	if (days < 14) return `${days}d`;
+	return `${Math.floor(days / 7)}w`;
+}

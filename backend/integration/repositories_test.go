@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -42,24 +43,35 @@ func TestRepositoryCounts_GroupsByRepositoryUnderQuery(t *testing.T) {
 		// alpha: 3 in inbox (1 read), 1 archived
 		fixtures.NewNotification(repoA.ID).WithGithubID("a1").Build(t, ctx, ts.Store, userID)
 		fixtures.NewNotification(repoA.ID).WithGithubID("a2").Build(t, ctx, ts.Store, userID)
-		fixtures.NewNotification(repoA.ID).WithGithubID("a3").WithIsRead(true).Build(t, ctx, ts.Store, userID)
-		fixtures.NewNotification(repoA.ID).WithGithubID("a4").WithArchived(true).Build(t, ctx, ts.Store, userID)
+		fixtures.NewNotification(repoA.ID).
+			WithGithubID("a3").
+			WithIsRead(true).
+			Build(t, ctx, ts.Store, userID)
+		fixtures.NewNotification(repoA.ID).
+			WithGithubID("a4").
+			WithArchived(true).
+			Build(t, ctx, ts.Store, userID)
 
-		// beta: 1 in inbox
-		fixtures.NewNotification(repoB.ID).WithGithubID("b1").Build(t, ctx, ts.Store, userID)
+		// beta: 1 in inbox, the newest activity
+		fixtures.NewNotification(repoB.ID).WithGithubID("b1").
+			WithGithubUpdatedAt(time.Now().Add(-time.Minute)).Build(t, ctx, ts.Store, userID)
 
 		// gamma: only archived, so absent from inbox counts
-		fixtures.NewNotification(repoC.ID).WithGithubID("c1").WithArchived(true).Build(t, ctx, ts.Store, userID)
+		fixtures.NewNotification(repoC.ID).
+			WithGithubID("c1").
+			WithArchived(true).
+			Build(t, ctx, ts.Store, userID)
 
+		// Newest activity first: beta, though alpha has more unread.
 		inbox := c.ListRepositoryCounts(t, "in:inbox")
 		require.Len(t, inbox.Repositories, 2)
-		require.Equal(t, "org/alpha", inbox.Repositories[0].Repository.FullName)
-		require.Equal(t, repoA.ID, inbox.Repositories[0].Repository.ID)
-		require.Equal(t, int64(3), inbox.Repositories[0].Total)
-		require.Equal(t, int64(2), inbox.Repositories[0].Unread)
-		require.Equal(t, "org/beta", inbox.Repositories[1].Repository.FullName)
-		require.Equal(t, int64(1), inbox.Repositories[1].Total)
-		require.Equal(t, int64(1), inbox.Repositories[1].Unread)
+		require.Equal(t, "org/beta", inbox.Repositories[0].Repository.FullName)
+		require.Equal(t, int64(1), inbox.Repositories[0].Total)
+		require.Equal(t, int64(1), inbox.Repositories[0].Unread)
+		require.Equal(t, "org/alpha", inbox.Repositories[1].Repository.FullName)
+		require.Equal(t, repoA.ID, inbox.Repositories[1].Repository.ID)
+		require.Equal(t, int64(3), inbox.Repositories[1].Total)
+		require.Equal(t, int64(2), inbox.Repositories[1].Unread)
 
 		// Included repositories with no matches come last with zero counts; unknown ids are skipped.
 		withInclude := c.ListRepositoryCounts(t, "in:inbox", repoC.ID, repoA.ID, 999999)
@@ -75,7 +87,8 @@ func TestRepositoryCounts_GroupsByRepositoryUnderQuery(t *testing.T) {
 		// Query narrows the counts: only unread notifications.
 		unread := c.ListRepositoryCounts(t, "in:inbox is:unread")
 		require.Len(t, unread.Repositories, 2)
-		require.Equal(t, int64(2), unread.Repositories[0].Total)
+		require.Equal(t, "org/alpha", unread.Repositories[1].Repository.FullName)
+		require.Equal(t, int64(2), unread.Repositories[1].Total)
 
 		// in:anywhere sees gamma too.
 		anywhere := c.ListRepositoryCounts(t, "in:anywhere")
@@ -102,7 +115,13 @@ func TestRepositoryFilter_ScopesListAndBulk(t *testing.T) {
 		require.Equal(t, int64(4), all.Total)
 
 		// Scoped to two repositories.
-		scoped := c.ListNotificationsInRepositories(t, "in:inbox", []int64{repoA.ID, repoB.ID}, 1, 100)
+		scoped := c.ListNotificationsInRepositories(
+			t,
+			"in:inbox",
+			[]int64{repoA.ID, repoB.ID},
+			1,
+			100,
+		)
 		require.Equal(t, int64(3), scoped.Total)
 		for _, n := range scoped.Notifications {
 			require.NotEqual(t, repoC.ID, n.RepositoryID)
@@ -184,8 +203,10 @@ func TestViewRepositoryDefaults_TagViews(t *testing.T) {
 		require.Equal(t, []int64{repo.ID}, listed.RepositoryIDs)
 
 		// Keys naming a missing tag or a custom view's slug are rejected rather than stored.
-		resp, err := c.HTTPClient.Do(mustRequest(t, "PUT", c.BaseURL+"/api/views/tag-nope/repository-defaults",
-			`{"repositoryIds":[1]}`))
+		resp, err := c.HTTPClient.Do(
+			mustRequest(t, "PUT", c.BaseURL+"/api/views/tag-nope/repository-defaults",
+				`{"repositoryIds":[1]}`),
+		)
 		require.NoError(t, err)
 		require.Equal(t, 404, resp.StatusCode)
 		resp.Body.Close()

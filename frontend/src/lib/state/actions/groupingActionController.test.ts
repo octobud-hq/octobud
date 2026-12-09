@@ -1,0 +1,221 @@
+// Copyright (C) 2025 Austin Beattie
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+import { describe, it, expect, vi } from "vitest";
+import { get, writable } from "svelte/store";
+import { createGroupingActionController } from "./groupingActionController";
+import type { SharedHelpers } from "./sharedHelpers";
+import { createNotificationStore } from "../../stores/notificationStore";
+import { createKeyboardNavigationStore } from "../../stores/keyboardNavigationStore";
+import { createDetailViewStore } from "../../stores/detailViewStore";
+import { createListGroupingStore } from "../../stores/listGroupingStore";
+import type { UIStore } from "../../stores/uiStateStore";
+import type { Notification, RepositoryGroupSummary } from "$lib/api/types";
+
+function notification(id: string, repositoryId: number): Notification {
+	return {
+		id,
+		githubId: `gh-${id}`,
+		repositoryId,
+		repoFullName: `org/repo-${repositoryId}`,
+		reason: "subscribed",
+		subjectTitle: id,
+		subjectType: "PullRequest",
+		subjectUrl: "",
+		updatedAt: "2026-01-01T00:00:00Z",
+		isRead: false,
+		archived: false,
+		muted: false,
+		starred: false,
+		filtered: false,
+		snoozedUntil: null,
+		tags: [],
+		labels: [],
+		viewIds: [],
+	} as Notification;
+}
+
+function group(id: number, total: number, collapsed = false): RepositoryGroupSummary {
+	return {
+		repository: { id, name: `repo-${id}`, fullName: `org/repo-${id}` },
+		total,
+		unread: total,
+		collapsed,
+		shown: collapsed ? 0 : total,
+	} as RepositoryGroupSummary;
+}
+
+/**
+ * Outline: header 1, a1, a2, header 2 (collapsed, no rows), header 3, c1.
+ * `refresh` re-derives the groups' collapsed flags from the store's choices, like the server.
+ */
+function setup({ splitMode = false, detailOpen = false } = {}) {
+	const items = [notification("a1", 1), notification("a2", 1), notification("c1", 3)];
+	const notificationStore = createNotificationStore({ items, total: 4, page: 1, pageSize: 4 });
+	const keyboardStore = createKeyboardNavigationStore(notificationStore);
+	const detailStore = createDetailViewStore(notificationStore);
+	if (detailOpen) detailStore.openDetail("gh-a1");
+	const grouping = createListGroupingStore(null);
+	const initial = [group(1, 2), group(2, 1, true), group(3, 1)];
+	grouping.setGroups(initial, "inbox", "scope");
+	const sharedHelpers = {
+		refresh: vi.fn(async () => {
+			const { collapsedIds, expandedIds } = grouping.requestOptions();
+			grouping.setGroups(
+				initial.map((g) => ({
+					...g,
+					collapsed: collapsedIds.includes(g.repository.id)
+						? true
+						: expandedIds.includes(g.repository.id)
+							? false
+							: g.collapsed,
+				})),
+				"inbox",
+				"scope"
+			);
+		}),
+	} as unknown as SharedHelpers;
+	const detailActions = { handleOpenInlineDetail: vi.fn(async () => {}) };
+	const controller = createGroupingActionController(
+		{
+			notificationStore,
+			keyboardStore,
+			uiStore: { splitModeEnabled: writable(splitMode) } as unknown as UIStore,
+			detailStore,
+		},
+		grouping,
+		{},
+		sharedHelpers,
+		detailActions
+	);
+	const focus = () => {
+		const header = get(grouping.focusedGroupId);
+		return header !== null ? `header ${header}` : get(keyboardStore.keyboardFocusKey);
+	};
+	return { items, keyboardStore, grouping, sharedHelpers, detailActions, controller, focus };
+}
+
+describe("groupingActionController", () => {
+	it("toggles the global grouping preference and refreshes", async () => {
+		const t = setup();
+
+		await t.controller.toggleRepositoryGrouping();
+
+		expect(t.grouping.isEnabled()).toBe(true);
+		expect(t.sharedHelpers.refresh).toHaveBeenCalled();
+	});
+
+	it("walks headers and rows with j/k, skipping the rows of collapsed sections", async () => {
+		const t = setup();
+		const visited: Array<string | null> = [];
+		while (await t.controller.moveRepositoryOutlineFocus(1)) {
+			visited.push(t.focus());
+		}
+		expect(visited).toEqual(["header 1", "gh-a1", "gh-a2", "header 2", "header 3", "gh-c1"]);
+
+		await t.controller.moveRepositoryOutlineFocus(-1);
+		expect(t.focus()).toBe("header 3");
+	});
+
+	it("keeps a header and a row from both having focus", async () => {
+		const t = setup();
+		t.controller.focusRepositoryGroupHeader(1);
+		expect(get(t.keyboardStore.keyboardFocusKey)).toBeNull();
+
+		t.keyboardStore.focusAt(0); // e.g. a click on a row
+		expect(get(t.grouping.focusedGroupId)).toBeNull();
+	});
+
+	it("jumps header to header with [ and ]", async () => {
+		const t = setup();
+		t.keyboardStore.setFocusIndex(1); // a2
+
+		await t.controller.focusAdjacentRepositoryGroup(1);
+		expect(t.focus()).toBe("header 2");
+		await t.controller.focusAdjacentRepositoryGroup(1);
+		expect(t.focus()).toBe("header 3");
+		expect(await t.controller.focusAdjacentRepositoryGroup(1)).toBe(false);
+
+		await t.controller.focusAdjacentRepositoryGroup(-1);
+		expect(t.focus()).toBe("header 2");
+	});
+
+	it("collapses a row's section and moves focus to its header", async () => {
+		const t = setup();
+		t.keyboardStore.setFocusIndex(1); // a2
+
+		expect(await t.controller.collapseFocusedRepositoryGroup()).toBe(true);
+
+		expect(t.focus()).toBe("header 1");
+		expect(t.grouping.requestOptions().collapsedIds).toEqual([1]);
+	});
+
+	it("expands a collapsed header, then steps into the section", async () => {
+		const t = setup();
+		t.controller.focusRepositoryGroupHeader(3);
+		await t.controller.collapseFocusedRepositoryGroup();
+		expect(t.grouping.requestOptions().collapsedIds).toEqual([3]);
+
+		await t.controller.expandFocusedRepositoryGroup();
+		expect(t.grouping.requestOptions().expandedIds).toEqual([3]);
+		expect(t.focus()).toBe("header 3");
+
+		await t.controller.expandFocusedRepositoryGroup();
+		expect(t.focus()).toBe("gh-c1");
+	});
+
+	it("opens the reading pane when j/k land on a row in split mode, not on a header", async () => {
+		const t = setup({ splitMode: true });
+
+		await t.controller.moveRepositoryOutlineFocus(1); // header 1
+		expect(t.detailActions.handleOpenInlineDetail).not.toHaveBeenCalled();
+		await t.controller.moveRepositoryOutlineFocus(1); // a1
+		expect(t.detailActions.handleOpenInlineDetail).toHaveBeenCalledWith(t.items[0]);
+	});
+
+	it("does not navigate the outline while a single-mode detail hides the list", () => {
+		const t = setup({ detailOpen: true });
+		expect(t.controller.canNavigateRepositoryOutline()).toBe(false);
+	});
+
+	it("collapses all sections, keeping focus on the focused row's header", async () => {
+		const t = setup();
+		t.keyboardStore.setFocusIndex(2); // c1
+
+		await t.controller.setAllRepositoryGroupsCollapsed(true);
+
+		expect(t.grouping.requestOptions().collapsedIds).toEqual([1, 2, 3]);
+		expect(t.focus()).toBe("header 3");
+	});
+
+	it("reports the focused section, from a focused header or a focused row", () => {
+		const t = setup();
+		expect(t.controller.focusedRepositoryGroup()).toBeNull();
+
+		t.keyboardStore.setFocusIndex(2); // c1
+		expect(t.controller.focusedRepositoryGroup()?.repository.id).toBe(3);
+
+		t.controller.focusRepositoryGroupHeader(2);
+		expect(t.controller.focusedRepositoryGroup()?.repository.id).toBe(2);
+	});
+
+	it("shows more of a group by raising its limit past what is loaded", async () => {
+		const t = setup();
+
+		await t.controller.showMoreInRepositoryGroup(1);
+
+		expect(t.grouping.requestOptions().limits).toEqual({ 1: 12 });
+	});
+});

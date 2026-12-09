@@ -178,6 +178,21 @@ func (mr *MockNotificationReaderMockRecorder) ListRepositoryCounts(ctx, userID, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRepositoryCounts", reflect.TypeOf((*MockNotificationReader)(nil).ListRepositoryCounts), ctx, userID, queryStr, includeIDs)
 }
 
+// ListRepositoryGroups mocks base method.
+func (m *MockNotificationReader) ListRepositoryGroups(ctx context.Context, userID string, opts models.GroupedListOptions) (models.GroupedListResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListRepositoryGroups", ctx, userID, opts)
+	ret0, _ := ret[0].(models.GroupedListResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListRepositoryGroups indicates an expected call of ListRepositoryGroups.
+func (mr *MockNotificationReaderMockRecorder) ListRepositoryGroups(ctx, userID, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRepositoryGroups", reflect.TypeOf((*MockNotificationReader)(nil).ListRepositoryGroups), ctx, userID, opts)
+}
+
 // NewEvaluator mocks base method.
 func (m *MockNotificationReader) NewEvaluator(queryStr string) (*eval.Evaluator, error) {
 	m.ctrl.T.Helper()
@@ -811,6 +826,21 @@ func (m *MockNotificationService) ListRepositoryCounts(ctx context.Context, user
 func (mr *MockNotificationServiceMockRecorder) ListRepositoryCounts(ctx, userID, queryStr, includeIDs any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRepositoryCounts", reflect.TypeOf((*MockNotificationService)(nil).ListRepositoryCounts), ctx, userID, queryStr, includeIDs)
+}
+
+// ListRepositoryGroups mocks base method.
+func (m *MockNotificationService) ListRepositoryGroups(ctx context.Context, userID string, opts models.GroupedListOptions) (models.GroupedListResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListRepositoryGroups", ctx, userID, opts)
+	ret0, _ := ret[0].(models.GroupedListResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListRepositoryGroups indicates an expected call of ListRepositoryGroups.
+func (mr *MockNotificationServiceMockRecorder) ListRepositoryGroups(ctx, userID, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRepositoryGroups", reflect.TypeOf((*MockNotificationService)(nil).ListRepositoryGroups), ctx, userID, opts)
 }
 
 // MarkNotificationRead mocks base method.

@@ -178,6 +178,99 @@ func (h *Handler) handleListRepositoryCounts(w http.ResponseWriter, r *http.Requ
 	helpers.WriteJSON(w, http.StatusOK, listRepositoryCountsResponse{Repositories: counts})
 }
 
+// Defaults and bounds for the grouped list.
+const (
+	defaultGroupItems    = 8
+	maxGroupItems        = 200
+	defaultExpandedGroup = 20
+)
+
+// handleListGroupedNotifications returns the notifications matching the query grouped by
+// repository. It backs the list's "group by repository" mode.
+//
+// Query parameters: query, repos (repository filter), includeSubject, pinned (repository IDs
+// ordered first), order (the groups' current on-screen order, kept across refreshes),
+// collapsed / expanded (explicit per-group choices), perGroup, defaultExpanded, and limits
+// ("<repositoryId>:<count>,..." for groups showing more than perGroup).
+func (h *Handler) handleListGroupedNotifications(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID, ok := helpers.RequireUserID(ctx, w, h.authSvc)
+	if !ok {
+		return
+	}
+
+	params := r.URL.Query()
+	opts := models.GroupedListOptions{
+		Query:           params.Get("query"),
+		IncludeSubject:  parseBoolDefault(params.Get("includeSubject")),
+		RepositoryIDs:   parseRepositoryIDs(params.Get("repos")),
+		PinnedIDs:       parseRepositoryIDs(params.Get("pinned")),
+		PreviousOrder:   parseRepositoryIDs(params.Get("order")),
+		PerGroup:        boundedInt(params.Get("perGroup"), defaultGroupItems, 1, maxGroupItems),
+		DefaultExpanded: boundedInt(params.Get("defaultExpanded"), defaultExpandedGroup, 0, 10_000),
+		Collapsed:       repositoryIDSet(parseRepositoryIDs(params.Get("collapsed"))),
+		Expanded:        repositoryIDSet(parseRepositoryIDs(params.Get("expanded"))),
+		Limits:          parseGroupLimits(params.Get("limits")),
+	}
+
+	result, err := h.notifications.ListRepositoryGroups(ctx, userID, opts)
+	if err != nil {
+		if errors.Is(err, notification.ErrInvalidQuery) {
+			helpers.WriteError(w, http.StatusBadRequest, getQueryErrorMessage(err))
+			return
+		}
+		h.logger.Error("failed to load grouped notifications", zap.Error(err))
+		helpers.WriteError(
+			w,
+			http.StatusInternalServerError,
+			"failed to load grouped notifications",
+		)
+		return
+	}
+
+	helpers.WriteJSON(w, http.StatusOK, listGroupedNotificationsResponse{
+		Groups: result.Groups,
+		Total:  result.Total,
+	})
+}
+
+// boundedInt parses a positive integer parameter, falling back to def when it is missing or
+// invalid and clamping it to [lowest, highest].
+func boundedInt(raw string, def, lowest, highest int) int {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		value = def
+	}
+	return max(lowest, min(value, highest))
+}
+
+func repositoryIDSet(ids []int64) map[int64]bool {
+	set := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
+}
+
+// parseGroupLimits parses "<repositoryId>:<count>,..." into per-repository item limits,
+// skipping malformed entries and clamping counts to the per-group maximum.
+func parseGroupLimits(raw string) map[int64]int {
+	limits := make(map[int64]int)
+	for entry := range strings.SplitSeq(raw, ",") {
+		idPart, countPart, found := strings.Cut(strings.TrimSpace(entry), ":")
+		if !found {
+			continue
+		}
+		id, idErr := strconv.ParseInt(idPart, 10, 64)
+		count, countErr := strconv.Atoi(countPart)
+		if idErr != nil || countErr != nil || id <= 0 || count <= 0 {
+			continue
+		}
+		limits[id] = min(count, maxGroupItems)
+	}
+	return limits
+}
+
 func (h *Handler) handleGetNotification(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID, ok := helpers.RequireUserID(ctx, w, h.authSvc)

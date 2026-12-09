@@ -20,6 +20,7 @@ const NOTIFICATIONS_ENABLED_KEY = "octobud:notifications:enabled";
 const FAVICON_BADGE_ENABLED_KEY = "octobud:notifications:faviconBadge";
 const TIMELINE_AUTO_SCROLL_KEY = "octobud:timeline:autoScroll";
 const HOVER_ACTIONS_ENABLED_KEY = "octobud:notifications:hoverActions";
+const COMPACT_ROWS_KEY = "octobud:list:compactRows";
 
 /**
  * Notification Settings Store
@@ -48,7 +49,12 @@ export function createNotificationSettingsStore() {
 			? localStorage.getItem(HOVER_ACTIONS_ENABLED_KEY) !== "false"
 			: true;
 
+	// Compact (single-line) notification rows; off by default.
+	const storedCompactRows =
+		typeof window !== "undefined" ? localStorage.getItem(COMPACT_ROWS_KEY) === "true" : false;
+
 	const notificationsEnabled = writable<boolean>(storedEnabled);
+	const compactRows = writable<boolean>(storedCompactRows);
 	const faviconBadgeEnabled = writable<boolean>(storedFaviconBadgeEnabled);
 	const timelineAutoScroll = writable<boolean>(storedTimelineAutoScroll);
 	const hoverActionsEnabled = writable<boolean>(storedHoverActionsEnabled);
@@ -77,6 +83,9 @@ export function createNotificationSettingsStore() {
 		hoverActionsEnabled.subscribe((value) => {
 			localStorage.setItem(HOVER_ACTIONS_ENABLED_KEY, value.toString());
 		});
+		compactRows.subscribe((value) => {
+			localStorage.setItem(COMPACT_ROWS_KEY, value.toString());
+		});
 	}
 
 	return {
@@ -84,6 +93,7 @@ export function createNotificationSettingsStore() {
 		faviconBadgeEnabled: faviconBadgeEnabled as Writable<boolean>,
 		timelineAutoScroll: timelineAutoScroll as Writable<boolean>,
 		hoverActionsEnabled: hoverActionsEnabled as Writable<boolean>,
+		compactRows: compactRows as Writable<boolean>,
 		syncFromStorage: () => {
 			if (typeof window === "undefined") return;
 			const newEnabled = localStorage.getItem(NOTIFICATIONS_ENABLED_KEY) !== "false";
@@ -96,6 +106,8 @@ export function createNotificationSettingsStore() {
 			if (newHoverActions !== get(hoverActionsEnabled)) {
 				hoverActionsEnabled.set(newHoverActions);
 			}
+			const newCompactRows = localStorage.getItem(COMPACT_ROWS_KEY) === "true";
+			if (newCompactRows !== get(compactRows)) compactRows.set(newCompactRows);
 		},
 		setEnabled: (enabled: boolean) => {
 			notificationsEnabled.set(enabled);
@@ -105,6 +117,9 @@ export function createNotificationSettingsStore() {
 		},
 		setTimelineAutoScroll: (enabled: boolean) => {
 			timelineAutoScroll.set(enabled);
+		},
+		setCompactRows: (enabled: boolean) => {
+			compactRows.set(enabled);
 		},
 		setHoverActionsEnabled: (enabled: boolean) => {
 			hoverActionsEnabled.set(enabled);

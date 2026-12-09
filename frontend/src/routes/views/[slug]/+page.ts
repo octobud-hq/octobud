@@ -16,7 +16,10 @@
 import { redirect } from "@sveltejs/kit";
 import type { PageLoad } from "./$types";
 import { fetchNotifications, fetchRepositoryCounts } from "$lib/api/notifications";
-import type { RepositoryCount } from "$lib/api/types";
+import type { RepositoryCount, RepositoryGroupSummary } from "$lib/api/types";
+import { getListGroupingStore } from "$lib/stores/listGroupingStore";
+import { loadGroupedPage } from "$lib/state/groupedList";
+import { listPageSize } from "$lib/state/listPageSize";
 import { resolveRepositorySelection } from "$lib/utils/repositorySelection";
 import { getRepositoryPinsStore } from "$lib/stores/repositoryPinsStore";
 import { browser } from "$app/environment";
@@ -218,10 +221,13 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			...repositoryIds,
 			...(browser ? get(getRepositoryPinsStore().pinnedRepositoryIds) : []),
 		];
-		const [notificationsPage, repositoryCounts] = await Promise.all([
+		// A view grouped by repository loads its groups instead of a page; grouping has no pages.
+		const grouped = browser && getListGroupingStore().isEnabled();
+		const fetchPage = (pageNumber: number) =>
 			fetchNotifications(
 				{
-					page,
+					page: pageNumber,
+					pageSize: listPageSize(),
 					repositoryIds,
 					filters: {
 						// Use combined query - no more viewSlug, searchTerm, or triageStatuses
@@ -231,7 +237,28 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 					},
 				},
 				fetch
-			),
+			);
+		const loadFlatPage = async () => {
+			let pageNumber = page;
+			let notificationsPage = await fetchPage(pageNumber);
+			// A page number past the end (the page size changed with the row density, or rows
+			// were dismissed elsewhere) comes back empty; show the last page instead.
+			const lastPage = Math.max(
+				1,
+				Math.ceil(notificationsPage.total / Math.max(notificationsPage.pageSize, 1))
+			);
+			if (notificationsPage.items.length === 0 && pageNumber > lastPage) {
+				pageNumber = lastPage;
+				notificationsPage = await fetchPage(pageNumber);
+			}
+			return { page: notificationsPage, groups: null, scope: null, pageNumber };
+		};
+		const [listResult, repositoryCounts] = await Promise.all([
+			grouped
+				? loadGroupedPage(combinedQuery, repositoryIds, viewRepositoryDefaultKey, fetch).then(
+						(result) => ({ ...result, pageNumber: 1 })
+					)
+				: loadFlatPage(),
 			fetchRepositoryCounts(combinedQuery, includeRepositoryIds, fetch).catch(
 				(error: unknown): RepositoryCount[] => {
 					console.error("Failed to fetch repository counts:", error);
@@ -246,10 +273,12 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			selectedViewSlug: slug,
 			selectedViewId: selectedView?.id ?? slug,
 			// baseFilters removed
-			initialPage: notificationsPage,
+			initialPage: listResult.page,
+			initialGroups: listResult.groups as RepositoryGroupSummary[] | null,
+			initialGroupsScope: listResult.scope as string | null,
 			initialSearchTerm: searchTerm,
 			initialQuickFilters: quickFilters,
-			initialPageNumber: page,
+			initialPageNumber: listResult.pageNumber,
 			initialQuery: currentQuery,
 			viewQuery: viewQuery,
 			initialRepositoryIds: repositoryIds,
