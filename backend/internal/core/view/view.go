@@ -43,6 +43,7 @@ var (
 	ErrFailedToDeleteView               = errors.New("failed to delete view")
 	ErrInvalidViewKey                   = errors.New("invalid view key")
 	ErrFailedToSaveRepositoryDefault    = errors.New("failed to save view repository default")
+	ErrFailedToSaveViewSettings         = errors.New("failed to save view settings")
 	ErrFailedToReorderViews             = errors.New("failed to reorder views")
 	ErrViewNotFound                     = errors.New("view not found")
 	ErrInvalidQuery                     = errors.New("invalid query")
@@ -78,8 +79,13 @@ func (s *Service) ListViewsWithCounts(ctx context.Context, userID string) ([]mod
 		return nil, errors.Join(ErrFailedToLoadViews, err)
 	}
 
-	// Per-view default repository selections, keyed by custom view id or system view slug.
+	// Per-view default repository selections and display settings, keyed by custom view id or
+	// system view slug.
 	repositoryDefaults, err := s.queries.ListViewRepositoryDefaults(ctx, userID)
+	if err != nil {
+		return nil, errors.Join(ErrFailedToLoadViews, err)
+	}
+	viewSettings, err := s.queries.ListViewSettings(ctx, userID)
 	if err != nil {
 		return nil, errors.Join(ErrFailedToLoadViews, err)
 	}
@@ -87,15 +93,20 @@ func (s *Service) ListViewsWithCounts(ctx context.Context, userID string) ([]mod
 	// Build response for custom views with counts
 	response := make([]models.View, 0, len(views)+6)
 	for _, view := range views {
-		// Calculate "new" count for this view
+		// Calculate "new" count for this view. A view whose query no longer parses (saved by a
+		// version that knew a filter this one doesn't) shows no count rather than breaking the
+		// whole list; opening it shows what's wrong with the query.
 		unreadCount, countErr := s.calculateViewUnreadCount(ctx, userID, view.Query)
-		if countErr != nil {
+		if errors.Is(countErr, ErrFailedToBuildQuery) {
+			unreadCount = 0
+		} else if countErr != nil {
 			return nil, errors.Join(ErrFailedToCalculateViewCounts, countErr)
 		}
 
 		viewResp := models.ViewFromDB(view)
 		viewResp.UnreadCount = unreadCount
 		viewResp.RepositoryIDs = repositoryDefaults[view.ID]
+		viewResp.Settings = models.ViewSettingsPtrFromDB(viewSettings[view.ID])
 		response = append(response, viewResp)
 	}
 
@@ -178,6 +189,7 @@ func (s *Service) ListViewsWithCounts(ctx context.Context, userID string) ([]mod
 	for i := range response {
 		if response[i].SystemView {
 			response[i].RepositoryIDs = repositoryDefaults[response[i].Slug]
+			response[i].Settings = models.ViewSettingsPtrFromDB(viewSettings[response[i].Slug])
 		}
 	}
 
@@ -195,9 +207,9 @@ var systemViewSlugs = map[string]struct{}{
 }
 
 // resolveViewKey checks that a view key names something that exists for this user: a
-// system view slug, a tag ("tag-<id>"), or a custom view id. Otherwise defaults would be
-// stored under keys nothing ever reads.
-func (s *Service) resolveViewKey(ctx context.Context, userID, viewKey string) error {
+// system view slug, a tag ("tag-<id>"), or a custom view id. Otherwise defaults and settings
+// would be stored under keys nothing ever reads. failure wraps errors looking the key up.
+func (s *Service) resolveViewKey(ctx context.Context, userID, viewKey string, failure error) error {
 	if !viewKeyPattern.MatchString(viewKey) {
 		return ErrInvalidViewKey
 	}
@@ -209,7 +221,7 @@ func (s *Service) resolveViewKey(ctx context.Context, userID, viewKey string) er
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrViewNotFound
 			}
-			return errors.Join(ErrFailedToSaveRepositoryDefault, err)
+			return errors.Join(failure, err)
 		}
 		return nil
 	}
@@ -217,7 +229,7 @@ func (s *Service) resolveViewKey(ctx context.Context, userID, viewKey string) er
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrViewNotFound
 		}
-		return errors.Join(ErrFailedToSaveRepositoryDefault, err)
+		return errors.Join(failure, err)
 	}
 	return nil
 }
@@ -229,7 +241,7 @@ func (s *Service) SetViewRepositoryDefault(
 	userID, viewKey string,
 	repositoryIDs []int64,
 ) ([]int64, error) {
-	if err := s.resolveViewKey(ctx, userID, viewKey); err != nil {
+	if err := s.resolveViewKey(ctx, userID, viewKey, ErrFailedToSaveRepositoryDefault); err != nil {
 		return nil, err
 	}
 	normalized := models.NormalizeRepositoryIDs(repositoryIDs)
@@ -240,6 +252,30 @@ func (s *Service) SetViewRepositoryDefault(
 		return []int64{}, nil
 	}
 	return normalized, nil
+}
+
+// UpdateViewSettings changes a view's display settings (a custom view id, a system view
+// slug, or "tag-<id>"); fields the update leaves nil keep their stored value. Returns the
+// settings now stored.
+func (s *Service) UpdateViewSettings(
+	ctx context.Context,
+	userID, viewKey string,
+	update models.ViewSettingsUpdate,
+) (models.ViewSettings, error) {
+	if err := s.resolveViewKey(ctx, userID, viewKey, ErrFailedToSaveViewSettings); err != nil {
+		return models.ViewSettings{}, err
+	}
+	settings, err := s.queries.GetViewSettings(ctx, userID, viewKey)
+	if err != nil {
+		return models.ViewSettings{}, errors.Join(ErrFailedToSaveViewSettings, err)
+	}
+	if update.GroupByRepository != nil {
+		settings.GroupByRepository = *update.GroupByRepository
+	}
+	if err := s.queries.SetViewSettings(ctx, userID, viewKey, settings); err != nil {
+		return models.ViewSettings{}, errors.Join(ErrFailedToSaveViewSettings, err)
+	}
+	return models.ViewSettingsFromDB(settings), nil
 }
 
 // CreateView creates a new view
@@ -440,10 +476,12 @@ func (s *Service) DeleteView(
 		return 0, errors.Join(ErrFailedToDeleteView, err)
 	}
 
-	// Best effort: drop the view's repository default along with it. A failure here only
-	// leaves an orphaned row behind, which is harmless, so it does not fail the delete.
+	// Best effort: drop the view's repository default and settings along with it. A failure
+	// here only leaves an orphaned row behind, which is harmless, so it does not fail the delete.
 	//nolint:errcheck // best-effort cleanup; an orphaned default row is harmless
 	_ = s.queries.SetViewRepositoryDefault(ctx, userID, viewID, nil)
+	//nolint:errcheck // best-effort cleanup; an orphaned settings row is harmless
+	_ = s.queries.SetViewSettings(ctx, userID, viewID, db.ViewSettings{})
 
 	return linkedRuleCount, nil
 }

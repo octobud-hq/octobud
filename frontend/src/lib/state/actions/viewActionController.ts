@@ -13,6 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import { rememberRevealedSection, showsRepositorySections } from "../groupedList";
 import { get } from "svelte/store";
 import { tick } from "svelte";
 import { page } from "$app/stores";
@@ -108,6 +109,18 @@ export function createViewActionController(
 		const index = pageData.items.findIndex((n) => (n.githubId ?? n.id) === notificationId);
 
 		if (index === -1) {
+			// Grouped by repository, it may be in a collapsed section or past a section's
+			// first rows: reload with its section opened down to it, then show it.
+			if (get(getListGroupingStore().groups) !== null) {
+				void sharedHelpers.refresh({ reveal: notificationId }).then(() => {
+					const items = get(notificationStore.pageData).items;
+					const revealedAt = items.findIndex((n) => (n.githubId ?? n.id) === notificationId);
+					if (revealedAt !== -1 && get(uiStore.splitModeEnabled)) {
+						keyboardStore.focusAt(revealedAt);
+					}
+				});
+				return;
+			}
 			// Notification isn't on the current page (e.g., on another page or
 			// filtered out). The detail still opens, but the list shows other
 			// items — leave its scroll alone.
@@ -168,11 +181,19 @@ export function createViewActionController(
 
 	function syncFromData(data: ViewPageData): void {
 		viewStore.selectView(normalizeViewId(data.selectedViewId ?? "inbox"));
-		// A load that started before grouping was toggled comes back in the other mode; showing
-		// it would undo the toggle, so fetch the list again in the current mode instead.
+		// The view's grouping setting, as the loader resolved it, unless it was changed here since
+		// (absent from the partial data the layout seeds the controller with). A load that started
+		// before grouping was toggled comes back in the other mode; showing it would undo the
+		// toggle, so fetch the list again in the current mode instead.
 		const grouping = getListGroupingStore();
+		const viewGrouped =
+			data.viewGroupByRepository === undefined
+				? grouping.isEnabled()
+				: grouping.groupingFor(data.viewRepositoryDefaultKey ?? "", data.viewGroupByRepository);
+		grouping.setViewGrouping(viewGrouped);
 		const loadedGrouped = data.initialGroups !== undefined && data.initialGroups !== null;
-		const staleMode = data.initialGroups !== undefined && loadedGrouped !== grouping.isEnabled();
+		const expectGrouped = showsRepositorySections(viewGrouped, data.initialRepositoryIds ?? []);
+		const staleMode = data.initialGroups !== undefined && loadedGrouped !== expectGrouped;
 		// This load replaces the list, so a refresh already in flight must not overwrite it.
 		sharedHelpers.markListReplaced();
 		if (!staleMode) {
@@ -184,6 +205,11 @@ export function createViewActionController(
 				data.viewRepositoryDefaultKey ?? null,
 				data.initialGroupsScope ?? null
 			);
+			rememberRevealedSection(
+				data.initialRevealedSection ?? null,
+				data.viewRepositoryDefaultKey ?? ""
+			);
+			repositoryFilterStore?.setAppliedRepositoryIds(data.initialRepositoryIds ?? []);
 		}
 		paginationStore.setPage(data.initialPageNumber ?? data.initialPage.page);
 		if (!staleMode) {

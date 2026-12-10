@@ -461,6 +461,10 @@ func TestService_DeleteView(t *testing.T) {
 					SetViewRepositoryDefault(gomock.Any(), "test-user-id", gomock.Any(), gomock.Nil()).
 					Return(nil).
 					AnyTimes()
+				m.EXPECT().
+					SetViewSettings(gomock.Any(), "test-user-id", gomock.Any(), db.ViewSettings{}).
+					Return(nil).
+					AnyTimes()
 			},
 			expectErr:               false,
 			expectedLinkedRuleCount: 0,
@@ -500,6 +504,10 @@ func TestService_DeleteView(t *testing.T) {
 					SetViewRepositoryDefault(gomock.Any(), "test-user-id", gomock.Any(), gomock.Nil()).
 					Return(nil).
 					AnyTimes()
+				m.EXPECT().
+					SetViewSettings(gomock.Any(), "test-user-id", gomock.Any(), db.ViewSettings{}).
+					Return(nil).
+					AnyTimes()
 			},
 			expectErr:               false,
 			expectedLinkedRuleCount: 2,
@@ -517,6 +525,10 @@ func TestService_DeleteView(t *testing.T) {
 					Return(int64(0), sql.ErrNoRows)
 				m.EXPECT().
 					SetViewRepositoryDefault(gomock.Any(), "test-user-id", gomock.Any(), gomock.Nil()).
+					Return(nil).
+					AnyTimes()
+				m.EXPECT().
+					SetViewSettings(gomock.Any(), "test-user-id", gomock.Any(), db.ViewSettings{}).
 					Return(nil).
 					AnyTimes()
 			},
@@ -554,6 +566,10 @@ func TestService_DeleteView(t *testing.T) {
 					Return(int64(0), dbError)
 				m.EXPECT().
 					SetViewRepositoryDefault(gomock.Any(), "test-user-id", gomock.Any(), gomock.Nil()).
+					Return(nil).
+					AnyTimes()
+				m.EXPECT().
+					SetViewSettings(gomock.Any(), "test-user-id", gomock.Any(), db.ViewSettings{}).
 					Return(nil).
 					AnyTimes()
 			},
@@ -819,7 +835,7 @@ func TestService_SetViewRepositoryDefault(t *testing.T) {
 	})
 }
 
-func TestService_ListViewsWithCounts_AttachesRepositoryDefaults(t *testing.T) {
+func TestService_ListViewsWithCounts_AttachesRepositoryDefaultsAndSettings(t *testing.T) {
 	const testUserID = "test-user-id"
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -831,6 +847,12 @@ func TestService_ListViewsWithCounts_AttachesRepositoryDefaults(t *testing.T) {
 	m.EXPECT().
 		ListViewRepositoryDefaults(gomock.Any(), testUserID).
 		Return(map[string][]int64{"view-1": {7}, "inbox": {1, 2}}, nil)
+	m.EXPECT().
+		ListViewSettings(gomock.Any(), testUserID).
+		Return(map[string]db.ViewSettings{
+			"view-1":  {GroupByRepository: true},
+			"starred": {GroupByRepository: true},
+		}, nil)
 	m.EXPECT().
 		ListNotificationsFromQuery(gomock.Any(), testUserID, gomock.Any()).
 		Return(db.ListNotificationsFromQueryResult{}, nil).
@@ -847,4 +869,188 @@ func TestService_ListViewsWithCounts_AttachesRepositoryDefaults(t *testing.T) {
 	require.Equal(t, []int64{7}, bySlug["reviews"].RepositoryIDs)
 	require.Equal(t, []int64{1, 2}, bySlug["inbox"].RepositoryIDs)
 	require.Nil(t, bySlug["archive"].RepositoryIDs)
+
+	// Display settings: custom views by id, system views by slug, defaults otherwise
+	require.True(t, bySlug["reviews"].Settings.GroupByRepository)
+	require.True(t, bySlug["starred"].Settings.GroupByRepository)
+	require.False(t, bySlug["inbox"].Settings.GroupByRepository)
+}
+
+func TestService_ListViewsWithCounts_KeepsListingWhenAViewQueryDoesNotParse(t *testing.T) {
+	const testUserID = "test-user-id"
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	m := mocks.NewMockStore(ctrl)
+	m.EXPECT().
+		ListViews(gomock.Any(), testUserID).
+		Return([]db.View{
+			{
+				ID:    "view-1",
+				Name:  "Reviews",
+				Slug:  "reviews",
+				Query: sql.NullString{String: "is:unread", Valid: true},
+			},
+			// Saved by a version that knew a filter this one doesn't
+			{
+				ID:    "view-2",
+				Name:  "Tracked",
+				Slug:  "tracked",
+				Query: sql.NullString{String: "is:tracked", Valid: true},
+			},
+		}, nil)
+	m.EXPECT().
+		ListViewRepositoryDefaults(gomock.Any(), testUserID).
+		Return(map[string][]int64{}, nil)
+	m.EXPECT().
+		ListViewSettings(gomock.Any(), testUserID).
+		Return(map[string]db.ViewSettings{}, nil)
+	m.EXPECT().
+		ListNotificationsFromQuery(gomock.Any(), testUserID, gomock.Any()).
+		Return(db.ListNotificationsFromQueryResult{Total: 3}, nil).
+		AnyTimes()
+
+	views, err := NewService(m).ListViewsWithCounts(context.Background(), testUserID)
+	require.NoError(t, err)
+
+	bySlug := make(map[string]models.View, len(views))
+	for _, v := range views {
+		bySlug[v.Slug] = v
+	}
+	require.Contains(t, bySlug, "tracked")
+	require.Zero(t, bySlug["tracked"].UnreadCount)
+	require.Equal(t, int64(3), bySlug["reviews"].UnreadCount)
+	require.Contains(t, bySlug, "starred", "system views are listed too")
+}
+
+func TestService_ListViewsWithCounts_FailsOnStoreErrors(t *testing.T) {
+	const testUserID = "test-user-id"
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	m := mocks.NewMockStore(ctrl)
+	m.EXPECT().
+		ListViews(gomock.Any(), testUserID).
+		Return([]db.View{{ID: "view-1", Name: "Reviews", Slug: "reviews"}}, nil)
+	m.EXPECT().
+		ListViewRepositoryDefaults(gomock.Any(), testUserID).
+		Return(map[string][]int64{}, nil)
+	m.EXPECT().
+		ListViewSettings(gomock.Any(), testUserID).
+		Return(map[string]db.ViewSettings{}, nil)
+	m.EXPECT().
+		ListNotificationsFromQuery(gomock.Any(), testUserID, gomock.Any()).
+		Return(db.ListNotificationsFromQueryResult{}, errors.New("database is locked"))
+
+	_, err := NewService(m).ListViewsWithCounts(context.Background(), testUserID)
+	require.ErrorIs(t, err, ErrFailedToCalculateViewCounts)
+}
+
+func TestService_UpdateViewSettings(t *testing.T) {
+	const testUserID = "test-user-id"
+	on, off := true, false
+
+	t.Run("stores a system view's settings, merged with what is stored", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		m := mocks.NewMockStore(ctrl)
+		m.EXPECT().GetViewSettings(gomock.Any(), testUserID, "inbox").Return(db.ViewSettings{}, nil)
+		m.EXPECT().
+			SetViewSettings(gomock.Any(), testUserID, "inbox", db.ViewSettings{GroupByRepository: true}).
+			Return(nil)
+
+		settings, err := NewService(m).UpdateViewSettings(
+			context.Background(), testUserID, "inbox",
+			models.ViewSettingsUpdate{GroupByRepository: &on},
+		)
+		require.NoError(t, err)
+		require.True(t, settings.GroupByRepository)
+	})
+
+	t.Run("leaves settings the update omits alone", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		m := mocks.NewMockStore(ctrl)
+		m.EXPECT().
+			GetTag(gomock.Any(), testUserID, "tag-uuid").
+			Return(db.Tag{ID: "tag-uuid"}, nil)
+		m.EXPECT().
+			GetViewSettings(gomock.Any(), testUserID, "tag-tag-uuid").
+			Return(db.ViewSettings{GroupByRepository: true}, nil)
+		m.EXPECT().
+			SetViewSettings(gomock.Any(), testUserID, "tag-tag-uuid", db.ViewSettings{GroupByRepository: true}).
+			Return(nil)
+
+		settings, err := NewService(m).UpdateViewSettings(
+			context.Background(), testUserID, "tag-tag-uuid", models.ViewSettingsUpdate{},
+		)
+		require.NoError(t, err)
+		require.True(t, settings.GroupByRepository)
+	})
+
+	t.Run(
+		"turning a setting back off stores the defaults (the store drops the row)",
+		func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			m := mocks.NewMockStore(ctrl)
+			m.EXPECT().
+				GetView(gomock.Any(), testUserID, "view-uuid").
+				Return(db.View{ID: "view-uuid"}, nil)
+			m.EXPECT().
+				GetViewSettings(gomock.Any(), testUserID, "view-uuid").
+				Return(db.ViewSettings{GroupByRepository: true}, nil)
+			m.EXPECT().
+				SetViewSettings(gomock.Any(), testUserID, "view-uuid", db.ViewSettings{}).
+				Return(nil)
+
+			settings, err := NewService(m).UpdateViewSettings(
+				context.Background(), testUserID, "view-uuid",
+				models.ViewSettingsUpdate{GroupByRepository: &off},
+			)
+			require.NoError(t, err)
+			require.False(t, settings.GroupByRepository)
+		},
+	)
+
+	t.Run("rejects malformed and unknown view keys", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		m := mocks.NewMockStore(ctrl)
+		m.EXPECT().GetView(gomock.Any(), testUserID, "reviews").Return(db.View{}, sql.ErrNoRows)
+		service := NewService(m)
+
+		_, err := service.UpdateViewSettings(
+			context.Background(), testUserID, "not a key/with slash",
+			models.ViewSettingsUpdate{GroupByRepository: &on},
+		)
+		require.ErrorIs(t, err, ErrInvalidViewKey)
+
+		_, err = service.UpdateViewSettings(
+			context.Background(), testUserID, "reviews",
+			models.ViewSettingsUpdate{GroupByRepository: &on},
+		)
+		require.ErrorIs(t, err, ErrViewNotFound)
+	})
+
+	t.Run("wraps store errors", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		m := mocks.NewMockStore(ctrl)
+		m.EXPECT().GetViewSettings(gomock.Any(), testUserID, "inbox").Return(db.ViewSettings{}, nil)
+		m.EXPECT().
+			SetViewSettings(gomock.Any(), testUserID, "inbox", gomock.Any()).
+			Return(errors.New("boom"))
+
+		_, err := NewService(m).UpdateViewSettings(
+			context.Background(), testUserID, "inbox",
+			models.ViewSettingsUpdate{GroupByRepository: &on},
+		)
+		require.ErrorIs(t, err, ErrFailedToSaveViewSettings)
+	})
 }

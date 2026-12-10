@@ -9,27 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Group by repository**: the new toolbar button next to the reading-pane toggle splits the list into one section per repository, so a view spanning many repositories (e.g. all your open PRs) can be scanned repo by repo.
-  - Pinned repositories come first, then the most recently active, with ordering preserved until a view change or page reload. 
-  - Pin or unpin a repository from its section header (or press `p`), and a section you unpin drops back to its place by activity. Like split view, grouping is a display preference that applies to every view, and a repository you collapse stays collapsed everywhere. 
-  - New keyboard controls: `Shift+L` turns grouping on and off, `j`/`k` move through section headers and each section's **Show more** as well as notifications, `←`/`→` collapse and expand (`←` on a notification collapses its section), `[`/`]` jump between sections, `Enter` toggles the focused header (on **Show more**, it loads more and moves on to the first new notification), `+` shows more of the focused section, and `p` pins or unpins it. 
-  - Each section starts with its 5 newest notifications; **Show more** loads 10 more at a time, and collapsing a section takes it back to 5.
+- **Group by repository**: click the grouped-mode button on the right of the list header or use `Shift+L` to toggle grouped mode for the current view.
+  - In grouped mode, pinned repositories are ordered first, with remaining repositories ordered by most recent activity.
+  - **Focus on a repository** by clicking its name in its section header, with `Shift+Enter` on its header or one of its notifications, or by choosing only that repository in the repository selector. The list then shows all of that repository's notifications, page by page in compact rows.
+  - Keyboard controls: `Shift+L` turns grouping on and off for the view, `j`/`k` move through section headers and each section's **Show more** as well as notifications, `←`/`→` collapse and expand (`←` on a notification collapses its section), `[`/`]` jump between sections, `Enter` toggles the focused header (on **Show more**, it loads more and moves on to the first new notification), `+` shows more of the focused section, `Shift+Enter` focuses the repository, and `p` pins or unpins it. 
   - Grouped sections always use compact rows. 
 - **Compact notification rows** (`Settings → Preferences`): show each notification on a single line in the regular list, so many more fit on screen.
+- API: views and tags include their display `settings` (`groupByRepository`), and `PATCH /api/views/{key}/settings` changes them for a custom view id, a system view slug, or `tag-<tag id>`; settings left out of the request keep their value.
 
 ### Changed
 
+- **Notification rows show the author's avatar** next to their name, bots included. Notification API responses now include `authorAvatarUrl`, GitHub's avatar URL for the author (for a bot, its app's avatar).
 - **The repository selector lists repositories by most recent activity** instead of by unread count, below your pinned repositories: the same order the list uses when grouped by repository. Unread counts still show on each row, and typing still filters by name.
 - **Pagination moved into the list header**: the previous/next page buttons now sit beside the "1-30 of N" count above the notification list.
 
 ### Fixed
 
-- When two list refreshes overlapped (for example a background sync and an action, or toggling grouping during a sync), or a refresh was still running when you switched views, a slower, older response could replace the newer list, briefly showing stale notifications. Only the newest list is applied now.
-- Acting on a notification other than the open one (for example archiving it from its hover actions) no longer scrolls the list back to the open notification. Starring, tagging or marking the open notification read from the reading pane no longer scrolls the list either.
-- Undoing an archive, or any other action that removed a notification from the list, no longer leaves two notifications highlighted with keyboard shortcuts acting on the wrong one. Keyboard focus now belongs to a notification rather than to a position in the list, so it stays put when rows are added or removed above it.
-- Moving to another notification while the list refreshes after an action no longer pulls focus back to the previous one.
-- Notification lists load faster on large databases, especially with many tag assignments.
-- Opening a notification's tag menu while its snooze menu was open left both open (with the snooze menu's number keys still active while typing in the tag search). Opening either menu now closes the other.
+- Various fixes and improvements to row-focus and data refreshing in the notification list.
+
 
 ### Security
 

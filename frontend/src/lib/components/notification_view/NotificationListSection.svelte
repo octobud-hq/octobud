@@ -17,6 +17,7 @@
 	import NotificationRow from "./NotificationRow.svelte";
 	import RepositoryFilterBar from "./RepositoryFilterBar.svelte";
 	import RepositoryGroupHeader from "./RepositoryGroupHeader.svelte";
+	import RepositoryFocusBar from "./RepositoryFocusBar.svelte";
 	import { MAX_GROUP_ITEMS } from "$lib/stores/listGroupingStore";
 	import { hasMoreToShow, pendingRefills } from "$lib/state/groupedList";
 	import { getNotificationSettingsStore } from "$lib/stores/notificationSettings";
@@ -43,7 +44,7 @@
 	export let apiErrorCode: string | null = null; // Machine-readable backend error code, when present
 
 	const pageController = getContext<NotificationPageController>("notificationPageController");
-	const { hasRepositoryFilter } = pageController.derived;
+	const { hasRepositoryFilter, repositoryFocus } = pageController.derived;
 	const {
 		repositoryGroups,
 		focusedRepositoryGroupId,
@@ -54,6 +55,9 @@
 	const { compactRows } = getNotificationSettingsStore();
 	// Compact rows sit closer together.
 	$: rowGap = $compactRows ? "space-y-1" : "space-y-2.5";
+	// Focused on one repository: only once the list on screen is the plain one (while switching,
+	// the sections are still showing)
+	$: focusedRepository = $repositoryGroups === null ? $repositoryFocus : null;
 
 	// A section header or "Show more" with keyboard focus takes DOM focus and scrolls into view,
 	// like a row. Enter on a focused "Show more" is then the browser's click on it.
@@ -215,6 +219,19 @@
 			</div>
 		{/if}
 
+		<!-- Grouped by repository and focused on one (exactly one selected): which one, and the
+		     way back to all of them, even when it has nothing to show. Lined up with the repository
+		     picker above (its pl-2 + the bar's pl-1), not indented like a section header, since it
+		     scopes the whole list. -->
+		{#if !apiError && focusedRepository}
+			<div class="pb-2 pl-3">
+				<RepositoryFocusBar
+					focus={focusedRepository}
+					onShowAll={() => void pageController.actions.clearRepositoryFilter()}
+				/>
+			</div>
+		{/if}
+
 		<!-- Grouped, collapsed sections have no rows but still need their headers, so the empty
 		     state is about groups there, and about rows in the flat list. -->
 		{#if !apiError && ($repositoryGroups ? $repositoryGroups.length === 0 : items.length === 0)}
@@ -238,8 +255,8 @@
 					<!-- Counted against what the section last loaded, so it does not jump while a
 					     dismissed row is being refilled -->
 					{@const remaining = Math.min(group.total, MAX_GROUP_ITEMS) - group.shown}
-					<!-- Header counts follow what happened to the loaded rows since the last refresh
-					     (read, unread, dismissed), so they stay right while you work through them -->
+					<!-- Counts follow what happened to the loaded rows since the last refresh (read,
+					     unread, dismissed), so they stay right while you work through them -->
 					{@const liveTotal = group.total - group.shown + groupItems.length}
 					{@const liveUnread =
 						group.unread - group.loadedUnread + groupItems.filter((n) => !n.isRead).length}
@@ -248,11 +265,12 @@
 							<RepositoryGroupHeader
 								{group}
 								unread={Math.max(0, liveUnread)}
-								total={Math.max(0, liveTotal)}
 								focused={$focusedRepositoryGroupId === group.repository.id}
 								pinned={$pinnedRepositoryIds.includes(group.repository.id)}
 								onToggleCollapsed={() => toggleGroup(group.repository.id, group.collapsed)}
 								onTogglePin={() => pageController.actions.toggleRepositoryPin(group.repository.id)}
+								onFocus={() =>
+									void pageController.actions.selectOnlyRepository(group.repository.id)}
 							/>
 						</div>
 						{#if !group.collapsed}
@@ -276,34 +294,43 @@
 								{/each}
 								{#each Array.from({ length: placeholders }) as _, index (index)}
 									<div
-										class="ml-6 h-[34px] animate-pulse rounded-md border border-gray-200 bg-gray-100/70 dark:border-gray-800 dark:bg-gray-900/40"
+										class="ml-6 h-[38px] animate-pulse rounded-md border border-gray-200 bg-gray-100/70 dark:border-gray-800 dark:bg-gray-900/40"
 										aria-hidden="true"
 									></div>
 								{/each}
 							</div>
 							{#if hasMoreToShow(group)}
 								<!-- A stop in j/k like the header (Enter or + loads more, then focus moves on
-								     to the first row it loaded) -->
+								     to the first row it loaded). As wide as the rows, for an easy target. -->
 								{@const showMoreFocused = $focusedRepositoryShowMoreId === group.repository.id}
-								<button
-									type="button"
-									data-group-show-more={group.repository.id}
-									class="ml-6 rounded-md border px-2 py-1 text-xs transition hover:text-gray-800 dark:hover:text-gray-200 cursor-pointer focus-visible:outline-none {showMoreFocused
-										? 'border-blue-600 text-gray-800 dark:text-gray-200'
-										: 'border-transparent text-gray-500 focus-visible:ring-2 focus-visible:ring-blue-600/40'}"
-									title={`${remaining} more`}
-									on:click={() =>
-										void pageController.actions.showMoreInRepositoryGroup(group.repository.id)}
-								>
-									Show more
-								</button>
+								<div class="pl-6">
+									<button
+										type="button"
+										data-group-show-more={group.repository.id}
+										class="flex w-full items-center rounded-md border px-2 py-1.5 text-left text-xs transition hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-800/60 dark:hover:text-gray-200 cursor-pointer focus-visible:outline-none {showMoreFocused
+											? 'border-blue-600 text-gray-800 dark:text-gray-200'
+											: 'border-transparent text-gray-500 focus-visible:ring-2 focus-visible:ring-blue-600/40'}"
+										title={`${remaining} more`}
+										on:click={() =>
+											void pageController.actions.showMoreInRepositoryGroup(group.repository.id)}
+									>
+										Show more
+										<span
+											class="mx-1.5 h-[3px] w-[3px] rounded-full bg-current opacity-60"
+											aria-hidden="true"
+										></span>
+										{Math.max(0, liveTotal)} total
+									</button>
+								</div>
 							{/if}
 						{/if}
 					</section>
 				{/each}
 			</div>
 		{:else if !apiError}
-			<div class="{rowGap} pb-4">
+			<!-- Focused on one repository, rows look like a section's: compact, without the
+			     repository name the bar above already shows -->
+			<div class="{focusedRepository ? 'space-y-1' : rowGap} pb-4">
 				{#each items as notification (notification.id)}
 					{@const notificationKey = notification.githubId || notification.id}
 					{@const selected =
@@ -317,6 +344,8 @@
 						selectionDisabled={individualSelectionDisabled}
 						{selected}
 						{isDetailOpen}
+						hideRepository={focusedRepository !== null}
+						alwaysCompact={focusedRepository !== null}
 					/>
 				{/each}
 			</div>

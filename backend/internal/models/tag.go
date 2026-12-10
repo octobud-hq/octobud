@@ -29,6 +29,9 @@ type Tag struct {
 	UnreadCount *int64  `json:"unreadCount,omitempty"`
 	// RepositoryIDs is the tag view's default repository selection (empty = all repositories).
 	RepositoryIDs []int64 `json:"repositoryIds,omitempty"`
+	// Settings are the tag view's display settings. Listing tags fills them in; elsewhere
+	// (a notification's tags, create, update) they are left out rather than report defaults.
+	Settings *ViewSettings `json:"settings,omitempty"`
 }
 
 // TagFromDB converts a db.Tag to a models.Tag

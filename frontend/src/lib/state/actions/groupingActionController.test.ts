@@ -23,6 +23,12 @@ import { createDetailViewStore } from "../../stores/detailViewStore";
 import { createListGroupingStore } from "../../stores/listGroupingStore";
 import type { UIStore } from "../../stores/uiStateStore";
 import type { Notification, RepositoryGroupSummary } from "$lib/api/types";
+import type { ControllerOptions } from "../interfaces/common";
+import { updateViewSettings } from "$lib/api/views";
+import { toastStore } from "$lib/stores/toastStore";
+
+vi.mock("$lib/api/views", () => ({ updateViewSettings: vi.fn() }));
+vi.mock("$lib/stores/toastStore", () => ({ toastStore: { error: vi.fn() } }));
 
 function notification(id: string, repositoryId: number): Notification {
 	return {
@@ -63,7 +69,13 @@ function group(id: number, total: number, collapsed = false): RepositoryGroupSum
  * `refresh` re-derives the groups' collapsed flags from the store's choices and loads as many
  * of section 1's notifications (a1, a2, a3, ...) as its limit asks for, like the server.
  */
-function setup({ splitMode = false, detailOpen = false, group1Total = 2 } = {}) {
+function setup({
+	splitMode = false,
+	detailOpen = false,
+	group1Total = 2,
+	options = {} as ControllerOptions,
+	viewKey = null as string | null | (() => string | null),
+} = {}) {
 	const sectionOne = (count: number) =>
 		Array.from({ length: count }, (_, i) => notification(`a${i + 1}`, 1));
 	const items = [...sectionOne(2), notification("c1", 3)];
@@ -105,9 +117,10 @@ function setup({ splitMode = false, detailOpen = false, group1Total = 2 } = {}) 
 			detailStore,
 		},
 		grouping,
-		{},
+		options,
 		sharedHelpers,
-		detailActions
+		detailActions,
+		typeof viewKey === "function" ? viewKey : () => viewKey
 	);
 	const focus = () => {
 		const header = get(grouping.focusedGroupId);
@@ -129,13 +142,102 @@ function setup({ splitMode = false, detailOpen = false, group1Total = 2 } = {}) 
 }
 
 describe("groupingActionController", () => {
-	it("toggles the global grouping preference and refreshes", async () => {
+	it("without a view to save it for, toggles grouping on screen and refreshes", async () => {
 		const t = setup();
 
 		await t.controller.toggleRepositoryGrouping();
 
 		expect(t.grouping.isEnabled()).toBe(true);
 		expect(t.sharedHelpers.refresh).toHaveBeenCalled();
+	});
+
+	describe("per-view grouping", () => {
+		it("saves it for the view on screen, then reloads the views and the list", async () => {
+			let finishSave: () => void = () => {};
+			vi.mocked(updateViewSettings).mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						finishSave = () => resolve({ groupByRepository: true });
+					})
+			);
+			const invalidateViews = vi.fn(async () => {});
+			const t = setup({ options: { invalidateViews }, viewKey: "tag-7" });
+
+			const toggling = t.controller.toggleRepositoryGrouping();
+			// The toggle answers at once, and loads of the view use the new setting meanwhile
+			expect(t.grouping.isEnabled()).toBe(true);
+			expect(t.grouping.groupingFor("tag-7", false)).toBe(true);
+			expect(updateViewSettings).toHaveBeenCalledWith("tag-7", { groupByRepository: true });
+			expect(invalidateViews).not.toHaveBeenCalled();
+
+			finishSave();
+			await toggling;
+			expect(invalidateViews).toHaveBeenCalledTimes(1);
+			// The reloaded views carry the setting now
+			expect(t.grouping.groupingFor("tag-7", false)).toBe(false);
+			expect(t.sharedHelpers.refresh).not.toHaveBeenCalled();
+		});
+
+		it("puts it back when the save fails, and refreshes the list in case it already changed", async () => {
+			vi.mocked(updateViewSettings).mockRejectedValueOnce(new Error("offline"));
+			const invalidateViews = vi.fn(async () => {});
+			const t = setup({ options: { invalidateViews }, viewKey: "inbox" });
+
+			await t.controller.toggleRepositoryGrouping();
+
+			expect(t.grouping.isEnabled()).toBe(false);
+			expect(t.grouping.groupingFor("inbox", false)).toBe(false);
+			expect(toastStore.error).toHaveBeenCalled();
+			expect(invalidateViews).not.toHaveBeenCalled();
+			expect(t.sharedHelpers.refresh).toHaveBeenCalled();
+		});
+
+		it("only reloads the views when the user moved to another view while it saved", async () => {
+			let finishSave: () => void = () => {};
+			vi.mocked(updateViewSettings).mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						finishSave = () => resolve({ groupByRepository: true });
+					})
+			);
+			let onScreen = "inbox";
+			const invalidateViews = vi.fn(async () => {});
+			const navigateToUrl = vi.fn(async () => {});
+			const t = setup({ options: { invalidateViews, navigateToUrl }, viewKey: () => onScreen });
+
+			const toggling = t.controller.toggleRepositoryGrouping();
+			onScreen = "archive";
+			finishSave();
+			await toggling;
+
+			expect(invalidateViews).toHaveBeenCalledTimes(1);
+			expect(navigateToUrl).not.toHaveBeenCalled();
+			expect(t.grouping.groupingFor("inbox", false)).toBe(false);
+		});
+
+		it("doesn't let a first toggle finishing undo what a second one left pending", async () => {
+			const saves: Array<() => void> = [];
+			vi.mocked(updateViewSettings).mockImplementation(
+				(_key, update) =>
+					new Promise((resolve) => {
+						saves.push(() => resolve({ groupByRepository: update.groupByRepository ?? false }));
+					})
+			);
+			const invalidateViews = vi.fn(async () => {});
+			const t = setup({ options: { invalidateViews }, viewKey: "inbox" });
+
+			const first = t.controller.toggleRepositoryGrouping(); // on
+			const second = t.controller.toggleRepositoryGrouping(); // off again
+			saves[0]();
+			await first;
+			// The second toggle's choice still wins for loads of the view
+			expect(t.grouping.groupingFor("inbox", true)).toBe(false);
+
+			saves[1]();
+			await second;
+			expect(t.grouping.groupingFor("inbox", true)).toBe(true);
+			vi.mocked(updateViewSettings).mockReset();
+		});
 	});
 
 	it("walks headers and rows with j/k, skipping the rows of collapsed sections", async () => {

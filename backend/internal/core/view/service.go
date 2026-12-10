@@ -60,6 +60,11 @@ type ViewService interface {
 		userID, viewKey string,
 		repositoryIDs []int64,
 	) ([]int64, error)
+	UpdateViewSettings(
+		ctx context.Context,
+		userID, viewKey string,
+		update models.ViewSettingsUpdate,
+	) (models.ViewSettings, error)
 	DeleteView(
 		ctx context.Context,
 		userID string,

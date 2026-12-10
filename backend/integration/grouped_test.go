@@ -130,3 +130,130 @@ func TestGroupedNotifications(t *testing.T) {
 		require.Equal(t, int64(1), filtered.Total)
 	})
 }
+
+func TestGroupedNotifications_RevealsANotificationBeingOpened(t *testing.T) {
+	RunWithBackends(t, func(t *testing.T, ts *testserver.TestServer, c *client.Client) {
+		ctx := context.Background()
+		userID := ts.UserID
+		now := time.Now()
+
+		alpha := fixtures.NewRepository().WithFullName("org/alpha").Build(t, ctx, ts.Store, userID)
+		beta := fixtures.NewRepository().WithFullName("org/beta").Build(t, ctx, ts.Store, userID)
+		for i := 1; i <= 8; i++ {
+			fixtures.NewNotification(alpha.ID).WithGithubID(fmt.Sprintf("a%d", i)).
+				WithGithubUpdatedAt(now.Add(-time.Duration(i)*time.Hour)).
+				Build(t, ctx, ts.Store, userID)
+		}
+		fixtures.NewNotification(beta.ID).WithGithubID("b1").
+			WithGithubUpdatedAt(now).Build(t, ctx, ts.Store, userID)
+		fixtures.NewNotification(beta.ID).WithGithubID("b-archived").WithArchived(true).
+			Build(t, ctx, ts.Store, userID)
+
+		group := func(result *client.GroupedNotificationsResponse, id int64) client.RepositoryGroup {
+			t.Helper()
+			for _, g := range result.Groups {
+				if g.Repository.ID == id {
+					return g
+				}
+			}
+			t.Fatalf("no group for repository %d", id)
+			return client.RepositoryGroup{}
+		}
+
+		// Collapsed, and the notification is past the usual rows: the group opens down to it
+		revealed := c.ListGroupedNotifications(t, url.Values{
+			"query":     {"in:inbox"},
+			"perGroup":  {"5"},
+			"collapsed": {fmt.Sprint(alpha.ID)},
+			"reveal":    {"a7"},
+		})
+		alphaGroup := group(revealed, alpha.ID)
+		require.False(t, alphaGroup.Collapsed)
+		require.Len(t, alphaGroup.Notifications, 7)
+		require.Equal(t, "a7", alphaGroup.Notifications[6].GithubID)
+		require.NotNil(t, revealed.RevealedRepositoryID)
+		require.Equal(t, alpha.ID, *revealed.RevealedRepositoryID)
+
+		// Within the usual rows: nothing more is loaded, but a collapsed group still opens
+		near := c.ListGroupedNotifications(t, url.Values{
+			"query":     {"in:inbox"},
+			"perGroup":  {"5"},
+			"collapsed": {fmt.Sprint(alpha.ID)},
+			"reveal":    {"a2"},
+		})
+		require.Len(t, group(near, alpha.ID).Notifications, 5)
+
+		// Not in this list (archived, in the inbox): nothing changes
+		absent := c.ListGroupedNotifications(t, url.Values{
+			"query":     {"in:inbox"},
+			"collapsed": {fmt.Sprint(beta.ID)},
+			"reveal":    {"b-archived"},
+		})
+		require.True(t, group(absent, beta.ID).Collapsed)
+		require.Nil(t, absent.RevealedRepositoryID)
+
+		// Not in this list and the group is open: it shows its usual rows
+		absentOpen := c.ListGroupedNotifications(t, url.Values{
+			"query":  {"in:inbox"},
+			"reveal": {"b-archived"},
+		})
+		betaGroup := group(absentOpen, beta.ID)
+		require.False(t, betaGroup.Collapsed)
+		require.Len(t, betaGroup.Notifications, 1)
+		require.Equal(t, "b1", betaGroup.Notifications[0].GithubID)
+		require.Nil(t, absentOpen.RevealedRepositoryID)
+
+		// An unknown notification is not an error; nothing is revealed
+		unknown := c.ListGroupedNotifications(t, url.Values{
+			"query":  {"in:inbox"},
+			"reveal": {"no-such-notification"},
+		})
+		require.Nil(t, unknown.RevealedRepositoryID)
+		require.Len(t, unknown.Groups, 2)
+	})
+}
+
+func TestNotificationLists_IncludeTheAuthorsAvatar(t *testing.T) {
+	RunWithBackends(t, func(t *testing.T, ts *testserver.TestServer, c *client.Client) {
+		ctx := context.Background()
+		repo := fixtures.NewRepository().
+			WithFullName("org/alpha").
+			Build(t, ctx, ts.Store, ts.UserID)
+		botAvatar := "https://avatars.githubusercontent.com/in/29110?v=4"
+		userAvatar := "https://avatars.githubusercontent.com/u/583231?v=4"
+		// A REST subject: a bot's avatar is its app's, not anything built from its login or ID
+		fixtures.NewNotification(repo.ID).WithGithubID("bot-pr").
+			WithAuthor("dependabot[bot]", 49699333).
+			WithSubjectRaw(`{"number":1,"user":{"login":"dependabot[bot]","id":49699333,"avatar_url":"`+botAvatar+`"}}`).
+			Build(t, ctx, ts.Store, ts.UserID)
+		// A GraphQL discussion
+		fixtures.NewNotification(repo.ID).WithGithubID("discussion").WithSubjectType("Discussion").
+			WithSubjectRaw(`{"number":2,"author":{"login":"octocat","avatarUrl":"`+userAvatar+`"}}`).
+			Build(t, ctx, ts.Store, ts.UserID)
+		// Not fetched yet, and malformed: no avatar, and the list still loads
+		fixtures.NewNotification(repo.ID).
+			WithGithubID("no-subject").
+			Build(t, ctx, ts.Store, ts.UserID)
+		fixtures.NewNotification(repo.ID).WithGithubID("malformed").WithSubjectRaw(`{not json`).
+			Build(t, ctx, ts.Store, ts.UserID)
+
+		avatars := func(list []client.Notification) map[string]string {
+			out := map[string]string{}
+			for _, n := range list {
+				if n.AuthorAvatarURL != nil {
+					out[n.GithubID] = *n.AuthorAvatarURL
+				}
+			}
+			return out
+		}
+		want := map[string]string{"bot-pr": botAvatar, "discussion": userAvatar}
+
+		flat := c.ListNotifications(t, "in:inbox", 1, 50)
+		require.Len(t, flat.Notifications, 4)
+		require.Equal(t, want, avatars(flat.Notifications))
+
+		grouped := c.ListGroupedNotifications(t, url.Values{"query": {"in:inbox"}})
+		require.Len(t, grouped.Groups, 1)
+		require.Equal(t, want, avatars(grouped.Groups[0].Notifications))
+	})
+}

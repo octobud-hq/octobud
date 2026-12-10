@@ -17,6 +17,7 @@ package notification
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"sort"
@@ -31,7 +32,8 @@ import (
 // list's "group by repository" mode. Groups are ordered pinned first, then by latest activity,
 // except that groups already on screen (PreviousOrder) keep their places. An expanded group
 // carries its newest notifications (PerGroup, or its Limits entry); a collapsed group carries
-// only its counts, so a view spanning many repositories stays cheap.
+// only its counts, so a view spanning many repositories stays cheap. The group of a
+// notification being opened (Reveal) is expanded and carries enough to include it.
 func (s *Service) ListRepositoryGroups(
 	ctx context.Context,
 	userID string,
@@ -56,6 +58,29 @@ func (s *Service) ListRepositoryGroups(
 	}
 	evaluator := newHintsEvaluator(opts.Query)
 
+	// The repository of a notification being opened; its group is checked for it below. An
+	// unknown notification (deleted, or another user's) just isn't revealed.
+	var revealRepositoryID int64
+	if opts.Reveal != "" {
+		opened, getErr := s.queries.GetNotificationByGithubID(ctx, userID, opts.Reveal)
+		switch {
+		case getErr == nil:
+			revealRepositoryID = opened.RepositoryID
+		case !errors.Is(getErr, sql.ErrNoRows):
+			return models.GroupedListResult{}, errors.Join(ErrFailedToGetNotification, getErr)
+		}
+	}
+	listGroup := func(repositoryID int64, limit int) ([]models.Notification, error) {
+		list, err := s.listNotificationsWith(ctx, userID, models.ListOptions{
+			Query:          opts.Query,
+			Page:           1,
+			PageSize:       limit,
+			IncludeSubject: opts.IncludeSubject,
+			RepositoryIDs:  []int64{repositoryID},
+		}, repoMap, evaluator)
+		return list.Notifications, err
+	}
+
 	result := models.GroupedListResult{Groups: make([]models.RepositoryGroup, 0, len(counts))}
 	for position, count := range counts {
 		group := models.RepositoryGroup{
@@ -77,22 +102,39 @@ func (s *Service) ListRepositoryGroups(
 		}
 		result.Total += count.Total
 
-		if !group.Collapsed {
-			limit := opts.PerGroup
-			if override, ok := opts.Limits[count.RepositoryID]; ok && override > 0 {
-				limit = override
-			}
-			list, err := s.listNotificationsWith(ctx, userID, models.ListOptions{
-				Query:          opts.Query,
-				Page:           1,
-				PageSize:       limit,
-				IncludeSubject: opts.IncludeSubject,
-				RepositoryIDs:  []int64{count.RepositoryID},
-			}, repoMap, evaluator)
+		limit := opts.PerGroup
+		if override, ok := opts.Limits[count.RepositoryID]; ok && override > 0 {
+			limit = override
+		}
+		if revealRepositoryID != 0 && count.RepositoryID == revealRepositoryID {
+			// Look as deep as RevealDepth for the notification being opened; if it's there,
+			// the group shows down to it (or its usual rows, if those go further)
+			list, err := listGroup(count.RepositoryID, max(limit, opts.RevealDepth))
 			if err != nil {
 				return models.GroupedListResult{}, err
 			}
-			group.Notifications = list.Notifications
+			at := slices.IndexFunc(list, func(n models.Notification) bool {
+				return n.GithubID == opts.Reveal
+			})
+			switch {
+			case at >= 0:
+				group.Collapsed = false
+				group.Notifications = list[:min(len(list), max(limit, at+1))]
+				result.RevealedRepositoryID = count.RepositoryID
+			case !group.Collapsed:
+				// Not in this list (e.g. archived): the group's usual rows are already here
+				group.Notifications = list[:min(len(list), limit)]
+			}
+			result.Groups = append(result.Groups, group)
+			continue
+		}
+
+		if !group.Collapsed {
+			list, err := listGroup(count.RepositoryID, limit)
+			if err != nil {
+				return models.GroupedListResult{}, err
+			}
+			group.Notifications = list
 		}
 
 		result.Groups = append(result.Groups, group)

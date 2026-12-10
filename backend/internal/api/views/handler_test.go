@@ -919,3 +919,108 @@ func TestHandler_handleSetViewRepositoryDefault(t *testing.T) {
 		})
 	}
 }
+
+func TestHandler_handleUpdateViewSettings(t *testing.T) {
+	const testUserID = "test-user-id"
+	on := true
+
+	tests := []struct {
+		name           string
+		viewKey        string
+		body           string
+		setupMock      func(*viewmocks.MockViewService)
+		expectedStatus int
+		expected       *models.ViewSettings
+	}{
+		{
+			name:    "stores grouping for a view",
+			viewKey: "tag-abc",
+			body:    `{"groupByRepository":true}`,
+			setupMock: func(m *viewmocks.MockViewService) {
+				m.EXPECT().
+					UpdateViewSettings(gomock.Any(), testUserID, "tag-abc",
+						models.ViewSettingsUpdate{GroupByRepository: &on}).
+					Return(models.ViewSettings{GroupByRepository: true}, nil)
+			},
+			expectedStatus: http.StatusOK,
+			expected:       &models.ViewSettings{GroupByRepository: true},
+		},
+		{
+			name:    "omitted settings are left alone",
+			viewKey: "inbox",
+			body:    `{}`,
+			setupMock: func(m *viewmocks.MockViewService) {
+				m.EXPECT().
+					UpdateViewSettings(gomock.Any(), testUserID, "inbox", models.ViewSettingsUpdate{}).
+					Return(models.ViewSettings{}, nil)
+			},
+			expectedStatus: http.StatusOK,
+			expected:       &models.ViewSettings{},
+		},
+		{
+			name:    "unknown view returns 404",
+			viewKey: "missing",
+			body:    `{"groupByRepository":true}`,
+			setupMock: func(m *viewmocks.MockViewService) {
+				m.EXPECT().
+					UpdateViewSettings(gomock.Any(), testUserID, "missing", gomock.Any()).
+					Return(models.ViewSettings{}, viewcore.ErrViewNotFound)
+			},
+			expectedStatus: http.StatusNotFound,
+		},
+		{
+			name:    "invalid key returns 400",
+			viewKey: "bad%20key",
+			body:    `{"groupByRepository":true}`,
+			setupMock: func(m *viewmocks.MockViewService) {
+				m.EXPECT().
+					UpdateViewSettings(gomock.Any(), testUserID, "bad key", gomock.Any()).
+					Return(models.ViewSettings{}, viewcore.ErrInvalidViewKey)
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "invalid body returns 400",
+			viewKey:        "inbox",
+			body:           "nope",
+			setupMock:      func(*viewmocks.MockViewService) {},
+			expectedStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			handler, mockSvc, mockAuthSvc := setupTestHandler(ctrl)
+			mockAuthSvc.EXPECT().
+				GetUser(gomock.Any()).
+				Return(&models.User{GithubUserID: testUserID}, nil).
+				AnyTimes()
+			tt.setupMock(mockSvc)
+
+			router := chi.NewRouter()
+			router.Route("/api", handler.Register)
+
+			req := httptest.NewRequest(
+				http.MethodPatch,
+				"/api/views/"+tt.viewKey+"/settings",
+				bytes.NewReader([]byte(tt.body)),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			req = req.WithContext(helpers.ContextWithUserID(req.Context(), testUserID))
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, tt.expectedStatus, w.Code)
+			if tt.expected != nil {
+				var response viewSettingsResponse
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+				require.Equal(t, tt.viewKey, response.ViewKey)
+				require.Equal(t, *tt.expected, response.Settings)
+			}
+		})
+	}
+}

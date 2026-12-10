@@ -56,14 +56,18 @@ type Notification struct {
 	SubjectDraft            *bool           `json:"subjectDraft,omitempty"`
 	SubjectStateReason      *string         `json:"subjectStateReason,omitempty"`
 	AuthorLogin             *string         `json:"authorLogin,omitempty"`
-	TimelineLastSeenAt      *time.Time      `json:"timelineLastSeenAt,omitempty"`
-	Repository              *Repository     `json:"repository,omitempty"`
-	ActionHints             *ActionHints    `json:"actionHints,omitempty"`
-	Tags                    []Tag           `json:"tags,omitempty"`
-	Labels                  []Label         `json:"labels,omitempty"`
-	Assignees               []UserRef       `json:"assignees,omitempty"`
-	Reviewers               []UserRef       `json:"reviewers,omitempty"`
-	TeamReviewers           []TeamRef       `json:"teamReviewers,omitempty"`
+	// AuthorAvatarURL is GitHub's avatar URL for the subject's author, so lists can show it
+	// without the subject (bots included, which the github.com/<login>.png redirect doesn't
+	// serve).
+	AuthorAvatarURL    *string      `json:"authorAvatarUrl,omitempty"`
+	TimelineLastSeenAt *time.Time   `json:"timelineLastSeenAt,omitempty"`
+	Repository         *Repository  `json:"repository,omitempty"`
+	ActionHints        *ActionHints `json:"actionHints,omitempty"`
+	Tags               []Tag        `json:"tags,omitempty"`
+	Labels             []Label      `json:"labels,omitempty"`
+	Assignees          []UserRef    `json:"assignees,omitempty"`
+	Reviewers          []UserRef    `json:"reviewers,omitempty"`
+	TeamReviewers      []TeamRef    `json:"teamReviewers,omitempty"`
 }
 
 // Label represents a GitHub label associated with a notification's subject.
@@ -122,6 +126,7 @@ func NotificationFromDB(notification db.Notification) Notification {
 		ImportedAt:              notification.ImportedAt,
 		Payload:                 payload,
 		AuthorLogin:             NullStringPtr(notification.AuthorLogin),
+		AuthorAvatarURL:         authorAvatarURL(notification),
 		SubjectRaw:              subjectRaw,
 		SubjectFetchedAt:        NullTimePtr(notification.SubjectFetchedAt),
 		SubjectNumber:           NullInt32ToInt64Ptr(notification.SubjectNumber),
@@ -145,4 +150,34 @@ type PollNotification struct {
 	SubjectTitle      string  `json:"subjectTitle,omitempty"`
 	SubjectType       string  `json:"subjectType,omitempty"`
 	Reason            *string `json:"reason,omitempty"`
+}
+
+// authorAvatarURL is the subject author's avatar URL: as a list query selected it, or else read
+// from the subject itself (REST subjects: user.avatar_url; GraphQL discussions:
+// author.avatarUrl).
+func authorAvatarURL(notification db.Notification) *string {
+	if notification.AuthorAvatarURL.Valid && notification.AuthorAvatarURL.String != "" {
+		return &notification.AuthorAvatarURL.String
+	}
+	if !notification.SubjectRaw.Valid {
+		return nil
+	}
+	var subject struct {
+		User *struct {
+			AvatarURL string `json:"avatar_url"`
+		} `json:"user"`
+		Author *struct {
+			AvatarURL string `json:"avatarUrl"`
+		} `json:"author"`
+	}
+	if err := json.Unmarshal(notification.SubjectRaw.RawMessage, &subject); err != nil {
+		return nil
+	}
+	switch {
+	case subject.User != nil && subject.User.AvatarURL != "":
+		return &subject.User.AvatarURL
+	case subject.Author != nil && subject.Author.AvatarURL != "":
+		return &subject.Author.AvatarURL
+	}
+	return nil
 }

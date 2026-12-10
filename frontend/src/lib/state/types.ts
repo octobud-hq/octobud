@@ -30,6 +30,12 @@ import type { SelectedRepository } from "../stores/repositoryFilterStore";
 import type { PageData as ViewPageData } from "../../routes/views/[slug]/$types";
 import type { NotificationPageControllerActions } from "./interfaces";
 
+/** A list grouped by repository, focused on one repository: which, and its unread count. */
+export interface RepositoryFocus {
+	repository: SelectedRepository;
+	unread: number;
+}
+
 // ========================================================================
 // TYPES
 // ========================================================================
@@ -221,6 +227,8 @@ export interface NotificationPageControllerDerived {
 	// Repository filter derived
 	hasRepositoryFilter: Readable<boolean>;
 	selectedRepositories: Readable<SelectedRepository[]>;
+	/** The repository a list grouped by repository is focused on (exactly one selected). */
+	repositoryFocus: Readable<RepositoryFocus | null>;
 	hasViewDefault: Readable<boolean>;
 	isViewDefaultSelection: Readable<boolean>;
 	unreadOutsideSelection: Readable<number>;

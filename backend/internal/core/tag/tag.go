@@ -63,11 +63,16 @@ func (s *Service) ListTagsWithUnreadCounts(
 	if err != nil {
 		return nil, errors.Join(ErrFailedToListTags, err)
 	}
+	viewSettings, err := s.queries.ListViewSettings(ctx, userID)
+	if err != nil {
+		return nil, errors.Join(ErrFailedToListTags, err)
+	}
 
 	response := make([]models.Tag, 0, len(tags))
 	for _, tag := range tags {
 		tagResp := models.TagFromDB(tag)
 		tagResp.RepositoryIDs = repositoryDefaults[models.TagViewKey(tag.ID)]
+		tagResp.Settings = models.ViewSettingsPtrFromDB(viewSettings[models.TagViewKey(tag.ID)])
 
 		// Calculate unread count for this tag
 		unreadCount, err := s.calculateTagUnreadCount(ctx, userID, tag.Slug)
@@ -157,10 +162,12 @@ func (s *Service) DeleteTag(ctx context.Context, userID, tagID string) error {
 	if err != nil {
 		return errors.Join(ErrFailedToDeleteTag, err)
 	}
-	// Best effort: drop the tag view's repository default along with it. An orphaned
-	// default row is harmless, so a cleanup failure does not fail the delete.
+	// Best effort: drop the tag view's repository default and settings along with it. An
+	// orphaned row is harmless, so a cleanup failure does not fail the delete.
 	//nolint:errcheck // best-effort cleanup
 	_ = s.queries.SetViewRepositoryDefault(ctx, userID, models.TagViewKey(tagID), nil)
+	//nolint:errcheck // best-effort cleanup
+	_ = s.queries.SetViewSettings(ctx, userID, models.TagViewKey(tagID), db.ViewSettings{})
 	return nil
 }
 

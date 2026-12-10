@@ -64,6 +64,8 @@ type Notification struct {
 	EffectiveSortDate time.Time  `json:"effectiveSortDate"`
 	GithubUpdatedAt   *time.Time `json:"githubUpdatedAt,omitempty"`
 	ImportedAt        time.Time  `json:"importedAt"`
+	AuthorLogin       *string    `json:"authorLogin,omitempty"`
+	AuthorAvatarURL   *string    `json:"authorAvatarUrl,omitempty"`
 }
 
 // ListNotificationsResponse represents the response from listing notifications.
@@ -104,8 +106,9 @@ type RepositoryGroup struct {
 
 // GroupedNotificationsResponse is the response of the grouped list endpoint.
 type GroupedNotificationsResponse struct {
-	Groups []RepositoryGroup `json:"groups"`
-	Total  int64             `json:"total"`
+	Groups               []RepositoryGroup `json:"groups"`
+	Total                int64             `json:"total"`
+	RevealedRepositoryID *int64            `json:"revealedRepositoryId,omitempty"`
 }
 
 // ListGroupedNotifications calls GET /api/notifications/grouped with the given parameters.
@@ -176,7 +179,11 @@ func (c *Client) ListRepositoryCounts(
 
 	if resp.StatusCode != http.StatusOK {
 		bodyBytes, _ := io.ReadAll(resp.Body)
-		t.Fatalf("ListRepositoryCounts failed with status %d: %s", resp.StatusCode, string(bodyBytes))
+		t.Fatalf(
+			"ListRepositoryCounts failed with status %d: %s",
+			resp.StatusCode,
+			string(bodyBytes),
+		)
 	}
 
 	var result ListRepositoryCountsResponse
@@ -222,7 +229,11 @@ func (c *Client) ListNotificationsInRepositories(
 
 	if resp.StatusCode != http.StatusOK {
 		bodyBytes, _ := io.ReadAll(resp.Body)
-		t.Fatalf("ListNotificationsInRepositories failed with status %d: %s", resp.StatusCode, string(bodyBytes))
+		t.Fatalf(
+			"ListNotificationsInRepositories failed with status %d: %s",
+			resp.StatusCode,
+			string(bodyBytes),
+		)
 	}
 
 	var result ListNotificationsResponse
@@ -234,7 +245,11 @@ func (c *Client) ListNotificationsInRepositories(
 }
 
 // BulkArchiveInRepositories archives notifications matching a query within the given repositories.
-func (c *Client) BulkArchiveInRepositories(t *testing.T, query string, repositoryIDs []int64) *BulkResponse {
+func (c *Client) BulkArchiveInRepositories(
+	t *testing.T,
+	query string,
+	repositoryIDs []int64,
+) *BulkResponse {
 	t.Helper()
 
 	body := map[string]interface{}{
@@ -250,7 +265,11 @@ func (c *Client) BulkArchiveInRepositories(t *testing.T, query string, repositor
 
 	if resp.StatusCode != http.StatusOK {
 		bodyBytes, _ := io.ReadAll(resp.Body)
-		t.Fatalf("BulkArchiveInRepositories failed with status %d: %s", resp.StatusCode, string(bodyBytes))
+		t.Fatalf(
+			"BulkArchiveInRepositories failed with status %d: %s",
+			resp.StatusCode,
+			string(bodyBytes),
+		)
 	}
 
 	var result BulkResponse
@@ -262,7 +281,11 @@ func (c *Client) BulkArchiveInRepositories(t *testing.T, query string, repositor
 }
 
 // ListNotifications retrieves a list of notifications.
-func (c *Client) ListNotifications(t *testing.T, query string, page, pageSize int) *ListNotificationsResponse {
+func (c *Client) ListNotifications(
+	t *testing.T,
+	query string,
+	page, pageSize int,
+) *ListNotificationsResponse {
 	t.Helper()
 
 	params := url.Values{}
@@ -324,14 +347,23 @@ func (c *Client) GetNotification(t *testing.T, githubID string) *NotificationRes
 }
 
 // SnoozeNotification snoozes a notification until the specified time.
-func (c *Client) SnoozeNotification(t *testing.T, githubID string, until time.Time) *NotificationResponse {
+func (c *Client) SnoozeNotification(
+	t *testing.T,
+	githubID string,
+	until time.Time,
+) *NotificationResponse {
 	t.Helper()
 
 	body := map[string]interface{}{
 		"snoozedUntil": until.Format(time.RFC3339),
 	}
 
-	resp, err := c.doRequest(t, "POST", "/api/notifications/"+url.PathEscape(githubID)+"/snooze", body)
+	resp, err := c.doRequest(
+		t,
+		"POST",
+		"/api/notifications/"+url.PathEscape(githubID)+"/snooze",
+		body,
+	)
 	if err != nil {
 		t.Fatalf("SnoozeNotification request failed: %v", err)
 	}
@@ -354,7 +386,12 @@ func (c *Client) SnoozeNotification(t *testing.T, githubID string, until time.Ti
 func (c *Client) UnsnoozeNotification(t *testing.T, githubID string) *NotificationResponse {
 	t.Helper()
 
-	resp, err := c.doRequest(t, "POST", "/api/notifications/"+url.PathEscape(githubID)+"/unsnooze", nil)
+	resp, err := c.doRequest(
+		t,
+		"POST",
+		"/api/notifications/"+url.PathEscape(githubID)+"/unsnooze",
+		nil,
+	)
 	if err != nil {
 		t.Fatalf("UnsnoozeNotification request failed: %v", err)
 	}
@@ -377,7 +414,12 @@ func (c *Client) UnsnoozeNotification(t *testing.T, githubID string) *Notificati
 func (c *Client) ArchiveNotification(t *testing.T, githubID string) *NotificationResponse {
 	t.Helper()
 
-	resp, err := c.doRequest(t, "POST", "/api/notifications/"+url.PathEscape(githubID)+"/archive", nil)
+	resp, err := c.doRequest(
+		t,
+		"POST",
+		"/api/notifications/"+url.PathEscape(githubID)+"/archive",
+		nil,
+	)
 	if err != nil {
 		t.Fatalf("ArchiveNotification request failed: %v", err)
 	}
@@ -400,7 +442,12 @@ func (c *Client) ArchiveNotification(t *testing.T, githubID string) *Notificatio
 func (c *Client) UnarchiveNotification(t *testing.T, githubID string) *NotificationResponse {
 	t.Helper()
 
-	resp, err := c.doRequest(t, "POST", "/api/notifications/"+url.PathEscape(githubID)+"/unarchive", nil)
+	resp, err := c.doRequest(
+		t,
+		"POST",
+		"/api/notifications/"+url.PathEscape(githubID)+"/unarchive",
+		nil,
+	)
 	if err != nil {
 		t.Fatalf("UnarchiveNotification request failed: %v", err)
 	}
@@ -546,7 +593,11 @@ func (c *Client) BulkUnsnooze(t *testing.T, githubIDs []string, query string) *B
 
 // doRequest performs an HTTP request.
 // No authentication needed - trusts localhost.
-func (c *Client) doRequest(t *testing.T, method, path string, body interface{}) (*http.Response, error) {
+func (c *Client) doRequest(
+	t *testing.T,
+	method, path string,
+	body interface{},
+) (*http.Response, error) {
 	t.Helper()
 
 	var bodyReader io.Reader
@@ -571,9 +622,41 @@ func (c *Client) doRequest(t *testing.T, method, path string, body interface{}) 
 
 // ViewResponse is the subset of a view used by integration tests.
 type ViewResponse struct {
-	ID            string  `json:"id"`
-	Slug          string  `json:"slug"`
-	RepositoryIDs []int64 `json:"repositoryIds"`
+	ID            string       `json:"id"`
+	Slug          string       `json:"slug"`
+	RepositoryIDs []int64      `json:"repositoryIds"`
+	Settings      ViewSettings `json:"settings"`
+}
+
+// ViewSettings are a view's display settings.
+type ViewSettings struct {
+	GroupByRepository bool `json:"groupByRepository"`
+}
+
+// UpdateViewSettings changes a view's display settings (omitted fields keep their value) and
+// returns the HTTP status and the settings now stored.
+func (c *Client) UpdateViewSettings(
+	t *testing.T,
+	viewKey string,
+	update map[string]interface{},
+) (int, ViewSettings) {
+	t.Helper()
+
+	resp, err := c.doRequest(t, "PATCH", "/api/views/"+viewKey+"/settings", update)
+	if err != nil {
+		t.Fatalf("UpdateViewSettings request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		Settings ViewSettings `json:"settings"`
+	}
+	if resp.StatusCode == http.StatusOK {
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			t.Fatalf("Failed to decode UpdateViewSettings response: %v", err)
+		}
+	}
+	return resp.StatusCode, result.Settings
 }
 
 // ListViews retrieves all views (custom and system).
@@ -601,7 +684,11 @@ func (c *Client) ListViews(t *testing.T) []ViewResponse {
 }
 
 // SetViewRepositoryDefault stores the default repository selection for a view key.
-func (c *Client) SetViewRepositoryDefault(t *testing.T, viewKey string, repositoryIDs []int64) []int64 {
+func (c *Client) SetViewRepositoryDefault(
+	t *testing.T,
+	viewKey string,
+	repositoryIDs []int64,
+) []int64 {
 	t.Helper()
 
 	resp, err := c.doRequest(t, "PUT", "/api/views/"+viewKey+"/repository-defaults",
@@ -613,7 +700,11 @@ func (c *Client) SetViewRepositoryDefault(t *testing.T, viewKey string, reposito
 
 	if resp.StatusCode != http.StatusOK {
 		bodyBytes, _ := io.ReadAll(resp.Body)
-		t.Fatalf("SetViewRepositoryDefault failed with status %d: %s", resp.StatusCode, string(bodyBytes))
+		t.Fatalf(
+			"SetViewRepositoryDefault failed with status %d: %s",
+			resp.StatusCode,
+			string(bodyBytes),
+		)
 	}
 
 	var result struct {
@@ -627,9 +718,10 @@ func (c *Client) SetViewRepositoryDefault(t *testing.T, viewKey string, reposito
 
 // TagResponse is the subset of a tag used by integration tests.
 type TagResponse struct {
-	ID            string  `json:"id"`
-	Slug          string  `json:"slug"`
-	RepositoryIDs []int64 `json:"repositoryIds"`
+	ID            string       `json:"id"`
+	Slug          string       `json:"slug"`
+	RepositoryIDs []int64      `json:"repositoryIds"`
+	Settings      ViewSettings `json:"settings"`
 }
 
 // ListTags retrieves all tags.

@@ -18,8 +18,14 @@ import type { PageLoad } from "./$types";
 import { fetchNotifications, fetchRepositoryCounts } from "$lib/api/notifications";
 import type { RepositoryCount, RepositoryGroupSummary } from "$lib/api/types";
 import { getListGroupingStore } from "$lib/stores/listGroupingStore";
-import { loadGroupedPage } from "$lib/state/groupedList";
-import { listPageSize } from "$lib/state/listPageSize";
+import {
+	focusesOneRepository,
+	loadGroupedPage,
+	type RevealedSection,
+	showsRepositorySections,
+	takeInitialReveal,
+} from "$lib/state/groupedList";
+import { COMPACT_PAGE_SIZE, listPageSize } from "$lib/state/listPageSize";
 import { resolveRepositorySelection } from "$lib/utils/repositorySelection";
 import { getRepositoryPinsStore } from "$lib/stores/repositoryPinsStore";
 import { browser } from "$app/environment";
@@ -100,7 +106,7 @@ const parsePageNumber = (raw: string | null): number => {
 	return value;
 };
 
-export const load: PageLoad = async ({ fetch, params, url, parent }) => {
+export const load: PageLoad = async ({ fetch, params, url, parent, untrack }) => {
 	const { views, tags, apiError } = await parent();
 
 	// If parent layout had an API error, propagate it
@@ -174,6 +180,14 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 	// Custom views are keyed by id, tag views by "tag-<tag id>" (immutable across renames),
 	// system views by slug.
 	const viewRepositoryDefaultKey = selectedView?.id ?? (tag ? `tag-${tag.id}` : slug);
+	// Whether the view is grouped by repository: one of its settings (stored with the view, under
+	// the same key), or what was just chosen here when the views haven't been reloaded since.
+	const viewGroupByRepository =
+		browser &&
+		getListGroupingStore().groupingFor(
+			viewRepositoryDefaultKey,
+			(selectedView?.settings ?? systemView?.settings ?? tag?.settings)?.groupByRepository ?? false
+		);
 
 	// `?repos=` overrides the view default; `?repos=all` explicitly clears it.
 	const repositoryIds = resolveRepositorySelection(
@@ -222,12 +236,20 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			...(browser ? get(getRepositoryPinsStore().pinnedRepositoryIds) : []),
 		];
 		// A view grouped by repository loads its groups instead of a page; grouping has no pages.
-		const grouped = browser && getListGroupingStore().isEnabled();
+		const grouped = showsRepositorySections(viewGroupByRepository, repositoryIds);
+		// Focused on one repository, rows are always compact, so pages are compact-sized too.
+		const pageSize = focusesOneRepository(viewGroupByRepository, repositoryIds)
+			? COMPACT_PAGE_SIZE
+			: listPageSize();
+		// A notification opened with the page (a link, a reload) has its section opened down to
+		// it. Read without depending on it: opening notifications in the app must not reload the
+		// list. Only the first load reveals (see takeInitialReveal).
+		const reveal = browser ? takeInitialReveal(untrack(() => url.searchParams.get("id"))) : null;
 		const fetchPage = (pageNumber: number) =>
 			fetchNotifications(
 				{
 					page: pageNumber,
-					pageSize: listPageSize(),
+					pageSize,
 					repositoryIds,
 					filters: {
 						// Use combined query - no more viewSlug, searchTerm, or triageStatuses
@@ -255,9 +277,13 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 		};
 		const [listResult, repositoryCounts] = await Promise.all([
 			grouped
-				? loadGroupedPage(combinedQuery, repositoryIds, viewRepositoryDefaultKey, fetch).then(
-						(result) => ({ ...result, pageNumber: 1 })
-					)
+				? loadGroupedPage(
+						combinedQuery,
+						repositoryIds,
+						viewRepositoryDefaultKey,
+						fetch,
+						reveal
+					).then((result) => ({ ...result, pageNumber: 1 }))
 				: loadFlatPage(),
 			fetchRepositoryCounts(combinedQuery, includeRepositoryIds, fetch).catch(
 				(error: unknown): RepositoryCount[] => {
@@ -276,6 +302,11 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			initialPage: listResult.page,
 			initialGroups: listResult.groups as RepositoryGroupSummary[] | null,
 			initialGroupsScope: listResult.scope as string | null,
+			// The section opened to show the notification in the URL; remembered once this load
+			// is the one applied (syncFromData), not if it is superseded
+			initialRevealedSection: ("revealed" in listResult
+				? listResult.revealed
+				: null) as RevealedSection | null,
 			initialSearchTerm: searchTerm,
 			initialQuickFilters: quickFilters,
 			initialPageNumber: listResult.pageNumber,
@@ -285,6 +316,7 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			initialRepositoryCounts: repositoryCounts,
 			viewRepositoryDefaultIds,
 			viewRepositoryDefaultKey,
+			viewGroupByRepository,
 			apiError: null,
 			tag, // Pass tag if this is a tag view
 		};
@@ -309,6 +341,7 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 				initialRepositoryCounts: [] as RepositoryCount[],
 				viewRepositoryDefaultIds,
 				viewRepositoryDefaultKey,
+				viewGroupByRepository,
 				apiError: "Unable to reach the API server",
 				apiErrorIsInline: false, // Show full-screen error for network issues
 				tag,
@@ -336,6 +369,7 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
 			initialRepositoryCounts: [] as RepositoryCount[],
 			viewRepositoryDefaultIds,
 			viewRepositoryDefaultKey,
+			viewGroupByRepository,
 			apiError: errorMessage,
 			apiErrorCode: errorCode,
 			apiErrorIsInline: true, // Show inline error for query validation errors

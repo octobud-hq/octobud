@@ -961,6 +961,15 @@
 			pageController.actions.toggleRepositoryPin(group.repository.id);
 			return true;
 		});
+		// Shift+Enter focuses the list on the focused section's repository (its header, or a
+		// notification in it): the same as choosing only that repository in the selector.
+		registerCommand("focusRepositoryGroup", () => {
+			if (!pageController.actions.canNavigateRepositoryOutline()) return false;
+			const group = pageController.actions.focusedRepositoryGroup();
+			if (!group) return false;
+			void pageController.actions.selectOnlyRepository(group.repository.id);
+			return true;
+		});
 		registerCommand("expandRepositoryGroup", () => {
 			if (!pageController.actions.canNavigateRepositoryOutline()) return false;
 			if (get(pageController.stores.focusedRepositoryGroupId) === null) return false;
@@ -1230,6 +1239,7 @@
 			"toggleRepositoryGrouping",
 			"showMoreInRepositoryGroup",
 			"toggleRepositoryGroupPin",
+			"focusRepositoryGroup",
 			"focusFirst",
 			"focusLast",
 			"goToNextPage",

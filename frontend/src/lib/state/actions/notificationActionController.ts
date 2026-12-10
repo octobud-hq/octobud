@@ -68,7 +68,10 @@ export function createNotificationActionController(
 	refreshViewCounts: () => Promise<void>,
 	/** Targeted tag count refresh (fetchTags + setTags). Paired with refreshViewCounts
 	 *  so sidebar tag counts stay in sync with read-state changes. */
-	refreshTagCounts: () => Promise<void>
+	refreshTagCounts: () => Promise<void>,
+	/** Called once softMarkRead's change is saved, for counts that must not be read before
+	 *  it lands (the repository counts). */
+	onSoftReadSaved: () => void = () => {}
 ): NotificationActions {
 	const { notificationStore } = stores;
 
@@ -217,12 +220,15 @@ export function createNotificationActionController(
 
 		// Fire-and-forget API call
 		markNotificationRead(key)
-			.catch(() => {
-				// Revert optimistic update on error
-				notificationStore.updateNotification(current);
-				void refreshViewCounts().catch(() => {});
-				void refreshTagCounts().catch(() => {});
-			})
+			.then(
+				() => onSoftReadSaved(),
+				() => {
+					// Revert optimistic update on error
+					notificationStore.updateNotification(current);
+					void refreshViewCounts().catch(() => {});
+					void refreshTagCounts().catch(() => {});
+				}
+			)
 			.finally(() => {
 				notificationStore.removePendingMarkRead(key);
 			});

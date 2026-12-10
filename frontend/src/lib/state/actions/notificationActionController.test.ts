@@ -382,6 +382,45 @@ describe("NotificationActionController", () => {
 			expect(refreshViewCounts).toHaveBeenCalledTimes(2);
 		});
 
+		it("reports the read as saved only once the API call succeeds", async () => {
+			const onSoftReadSaved = vi.fn();
+			const scoped = createNotificationActionController(
+				{
+					notificationStore,
+					paginationStore,
+					detailStore,
+					selectionStore,
+					keyboardStore,
+				},
+				options,
+				optimisticUpdateHelpers,
+				sharedHelpers,
+				refreshViewCounts,
+				vi.fn(async () => {}),
+				onSoftReadSaved
+			);
+			let resolveRead: (value: any) => void = () => {};
+			vi.mocked(markNotificationRead).mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						resolveRead = resolve;
+					})
+			);
+
+			scoped.softMarkRead(createMockNotification({ isRead: false }));
+			expect(onSoftReadSaved).not.toHaveBeenCalled();
+			resolveRead({});
+			await vi.waitFor(() => expect(onSoftReadSaved).toHaveBeenCalledTimes(1));
+
+			// A failed save is not reported (and is reverted, see above)
+			vi.mocked(markNotificationRead).mockRejectedValueOnce(new Error("fail"));
+			scoped.softMarkRead(createMockNotification({ id: "gh-2", githubId: "gh-2", isRead: false }));
+			await vi.waitFor(() =>
+				expect(notificationStore.removePendingMarkRead).toHaveBeenCalledWith("gh-2")
+			);
+			expect(onSoftReadSaved).toHaveBeenCalledTimes(1);
+		});
+
 		it("removes pending key in finally block on success", async () => {
 			const notification = createMockNotification({ isRead: false });
 			vi.mocked(markNotificationRead).mockResolvedValue({} as any);

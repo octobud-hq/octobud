@@ -25,6 +25,16 @@ import (
 	"github.com/octobud-hq/octobud/backend/internal/db"
 )
 
+// authorAvatarURLColumn reads the subject author's avatar URL out of subject_raw (REST
+// subjects: user.avatar_url; GraphQL discussions: author.avatarUrl), so lists can show it
+// without loading the whole subject. It is GitHub's own URL, which for bots points at the
+// app's avatar (the github.com/<login>.png redirect doesn't serve bots, and their user-ID
+// avatar is a generated placeholder). Malformed JSON gives NULL rather than failing the list.
+const authorAvatarURLColumn = `CASE WHEN json_valid(CAST(n.subject_raw AS TEXT)) THEN COALESCE(
+		json_extract(CAST(n.subject_raw AS TEXT), '$.user.avatar_url'),
+		json_extract(CAST(n.subject_raw AS TEXT), '$.author.avatarUrl')
+	) END`
+
 // notificationColumns returns the list of all notification table columns for SQLite.
 // Note: SQLite doesn't have tag_ids column - we use a junction table instead.
 func notificationColumns(includeSubject bool) string {
@@ -62,6 +72,7 @@ func notificationColumns(includeSubject bool) string {
 		"n.subject_merged",
 		"n.subject_state_reason",
 		"n.subject_draft",
+		authorAvatarURLColumn,
 	}
 
 	if includeSubject {
@@ -197,6 +208,7 @@ func listNotificationsFromQuery(
 	var notifications []db.Notification
 	for rows.Next() {
 		var n Notification
+		var authorAvatarURL sql.NullString
 		// Column order must match notificationColumns() function above
 		scanColumns := []any{
 			&n.ID,
@@ -232,6 +244,7 @@ func listNotificationsFromQuery(
 			&n.SubjectMerged,
 			&n.SubjectStateReason,
 			&n.SubjectDraft,
+			&authorAvatarURL,
 		}
 
 		// For convenience, add subject_raw if requested
@@ -247,7 +260,9 @@ func listNotificationsFromQuery(
 				scanErr,
 			)
 		}
-		notifications = append(notifications, s.toDBNotification(ctx, userID, n))
+		notification := s.toDBNotification(ctx, userID, n)
+		notification.AuthorAvatarURL = authorAvatarURL
+		notifications = append(notifications, notification)
 	}
 
 	if rowsErr := rows.Err(); rowsErr != nil {

@@ -804,6 +804,21 @@ func (mr *MockStoreMockRecorder) GetViewRepositoryDefault(ctx, userID, viewKey a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetViewRepositoryDefault", reflect.TypeOf((*MockStore)(nil).GetViewRepositoryDefault), ctx, userID, viewKey)
 }
 
+// GetViewSettings mocks base method.
+func (m *MockStore) GetViewSettings(ctx context.Context, userID, viewKey string) (db.ViewSettings, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetViewSettings", ctx, userID, viewKey)
+	ret0, _ := ret[0].(db.ViewSettings)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetViewSettings indicates an expected call of GetViewSettings.
+func (mr *MockStoreMockRecorder) GetViewSettings(ctx, userID, viewKey any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetViewSettings", reflect.TypeOf((*MockStore)(nil).GetViewSettings), ctx, userID, viewKey)
+}
+
 // ListAllTags mocks base method.
 func (m *MockStore) ListAllTags(ctx context.Context, userID string) ([]db.Tag, error) {
 	m.ctrl.T.Helper()
@@ -922,6 +937,21 @@ func (m *MockStore) ListViewRepositoryDefaults(ctx context.Context, userID strin
 func (mr *MockStoreMockRecorder) ListViewRepositoryDefaults(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListViewRepositoryDefaults", reflect.TypeOf((*MockStore)(nil).ListViewRepositoryDefaults), ctx, userID)
+}
+
+// ListViewSettings mocks base method.
+func (m *MockStore) ListViewSettings(ctx context.Context, userID string) (map[string]db.ViewSettings, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListViewSettings", ctx, userID)
+	ret0, _ := ret[0].(map[string]db.ViewSettings)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListViewSettings indicates an expected call of ListViewSettings.
+func (mr *MockStoreMockRecorder) ListViewSettings(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListViewSettings", reflect.TypeOf((*MockStore)(nil).ListViewSettings), ctx, userID)
 }
 
 // ListViews mocks base method.
@@ -1054,6 +1084,20 @@ func (m *MockStore) SetViewRepositoryDefault(ctx context.Context, userID, viewKe
 func (mr *MockStoreMockRecorder) SetViewRepositoryDefault(ctx, userID, viewKey, repositoryIDs any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetViewRepositoryDefault", reflect.TypeOf((*MockStore)(nil).SetViewRepositoryDefault), ctx, userID, viewKey, repositoryIDs)
+}
+
+// SetViewSettings mocks base method.
+func (m *MockStore) SetViewSettings(ctx context.Context, userID, viewKey string, settings db.ViewSettings) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetViewSettings", ctx, userID, viewKey, settings)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetViewSettings indicates an expected call of SetViewSettings.
+func (mr *MockStoreMockRecorder) SetViewSettings(ctx, userID, viewKey, settings any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetViewSettings", reflect.TypeOf((*MockStore)(nil).SetViewSettings), ctx, userID, viewKey, settings)
 }
 
 // SnoozeNotification mocks base method.

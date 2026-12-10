@@ -114,6 +114,7 @@ const fromBackendNotification = (notification: BackendNotificationResponse): Not
 		repositoryId: notification.repositoryId,
 		state: subject?.state as any, // Use actual state from parsed subject
 		authorLogin: notification.authorLogin ?? undefined,
+		authorAvatarUrl: notification.authorAvatarUrl ?? undefined,
 		githubUrl: notification.githubUrl ?? undefined,
 		htmlUrl,
 		subjectUrl: notification.subjectUrl ?? undefined,
@@ -350,6 +351,11 @@ export interface FetchGroupedNotificationsParams {
 	expandedIds?: readonly number[];
 	/** Per-repository item counts for groups showing more than the default. */
 	limits?: Readonly<Record<number, number>>;
+	/**
+	 * A notification being opened (from a link or a desktop notification): if it's in the
+	 * list, its group comes back expanded and carrying enough rows to include it.
+	 */
+	reveal?: string | null;
 }
 
 /**
@@ -359,9 +365,12 @@ export interface FetchGroupedNotificationsParams {
 export async function fetchGroupedNotifications(
 	params: FetchGroupedNotificationsParams,
 	fetchImpl?: typeof fetch
-): Promise<{ groups: RepositoryGroup[]; total: number }> {
+): Promise<{ groups: RepositoryGroup[]; total: number; revealedRepositoryId: number | null }> {
 	const searchParams = new URLSearchParams();
 	searchParams.set("query", params.query);
+	if (params.reveal) {
+		searchParams.set("reveal", params.reveal);
+	}
 	const lists: Array<[string, readonly number[] | undefined]> = [
 		["repos", params.repositoryIds],
 		["pinned", params.pinnedIds],
@@ -395,12 +404,17 @@ export async function fetchGroupedNotifications(
 			}
 		>;
 		total?: number;
+		revealedRepositoryId?: number;
 	} = await response.json();
 	const groups = (payload.groups ?? []).map((group) => ({
 		...group,
 		notifications: (group.notifications ?? []).map(fromBackendNotification),
 	}));
-	return { groups, total: payload.total ?? 0 };
+	return {
+		groups,
+		total: payload.total ?? 0,
+		revealedRepositoryId: payload.revealedRepositoryId ?? null,
+	};
 }
 
 /**

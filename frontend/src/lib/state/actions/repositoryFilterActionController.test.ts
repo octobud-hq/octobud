@@ -195,6 +195,17 @@ describe("RepositoryFilterActionController", () => {
 		}
 	});
 
+	it("leaves the applied selection to the list that loads for the new one", async () => {
+		const { controller, repositoryFilterStore } = build([1]);
+
+		await controller.clearRepositoryFilter();
+
+		// The selector says "All repositories" at once; the list (and so focus mode) changes
+		// only when the route loader delivers the new list.
+		expect(get(repositoryFilterStore.selectedRepositoryIds)).toEqual([]);
+		expect(get(repositoryFilterStore.appliedRepositoryIds)).toEqual([1]);
+	});
+
 	it("rolls the optimistic selection back when navigation fails, without throwing", async () => {
 		navigateToUrl.mockRejectedValueOnce(new Error("cancelled"));
 		const { controller, repositoryFilterStore, paginationStore } = build([1]);

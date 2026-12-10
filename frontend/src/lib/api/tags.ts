@@ -13,6 +13,8 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import type { ViewSettings } from "./types";
+
 export interface Tag {
 	id: string;
 	name: string;
@@ -22,6 +24,8 @@ export interface Tag {
 	unreadCount?: number;
 	/** Default repository selection for the tag's view (absent/empty = all). */
 	repositoryIds?: number[];
+	/** Display settings for the tag's view (absent: the defaults). */
+	settings?: ViewSettings;
 }
 
 export interface TagInput {

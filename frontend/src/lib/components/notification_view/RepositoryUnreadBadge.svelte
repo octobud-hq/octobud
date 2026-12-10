@@ -14,18 +14,24 @@
 	// You should have received a copy of the GNU Affero General Public License
 	// along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+	import { REPOSITORY_UNREAD_BADGE } from "./repositoryCounts";
+
 	/**
-	 * Unread badge for repository selector rows, in the sidebar's badge style. Renders a
-	 * fixed-width, right-aligned slot even when there is nothing unread, so the row
-	 * actions to its left stay aligned across rows.
+	 * Unread badge for repository selector rows. Renders a fixed-width, right-aligned slot even
+	 * when there is nothing unread, so the row actions to its left stay aligned across rows.
+	 * A repository's row uses the blue per-repository pill (like its section header); the
+	 * "All repositories" row (`overall`) counts the whole view, so it uses the sidebar's badge.
 	 */
 	export let count: number;
 	export let highlighted: boolean = false;
+	export let overall: boolean = false;
 	export let label: string;
 </script>
 
 <span class="flex w-9 flex-shrink-0 justify-end" aria-hidden={count <= 0}>
-	{#if count > 0}
+	{#if count > 0 && !overall}
+		<span class={REPOSITORY_UNREAD_BADGE} aria-label={label}>{count}</span>
+	{:else if count > 0}
 		<span
 			class={`flex h-6 items-center justify-center rounded-full px-2 text-[11px] font-semibold ${
 				highlighted

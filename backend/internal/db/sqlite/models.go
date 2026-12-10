@@ -212,3 +212,10 @@ type ViewRepositoryDefault struct {
 	RepositoryIds string
 	UpdatedAt     string
 }
+
+type ViewSetting struct {
+	UserID    string
+	ViewKey   string
+	Settings  string
+	UpdatedAt string
+}
