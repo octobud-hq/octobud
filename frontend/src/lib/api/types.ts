@@ -90,6 +90,8 @@ export interface BackendNotificationResponse {
 	reviewers?: BackendUserRef[];
 	teamReviewers?: BackendTeamRef[];
 	authorLogin?: string | null;
+	/** GitHub's avatar URL for the subject's author (for bots, their app's avatar). */
+	authorAvatarUrl?: string | null;
 	timelineLastSeenAt?: string | null;
 }
 
@@ -132,6 +134,7 @@ export interface Notification {
 	repositoryId?: number;
 	state?: NotificationState;
 	authorLogin?: string;
+	authorAvatarUrl?: string;
 	githubUrl?: string;
 	htmlUrl?: string;
 	subjectUrl?: string;
@@ -176,6 +179,14 @@ export interface NotificationView {
 	displayOrder?: number;
 	/** Default repository selection applied when the view opens (absent/empty = all). */
 	repositoryIds?: number[];
+	/** Display settings (absent: the defaults). */
+	settings?: ViewSettings;
+}
+
+/** A view's display settings, stored with the view (custom, built-in, and tag views alike). */
+export interface ViewSettings {
+	/** Show the list in one section per repository. */
+	groupByRepository: boolean;
 }
 
 export interface NotificationViewInput {

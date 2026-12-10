@@ -82,6 +82,23 @@ export function getRedirectAvatarUrl(username: string | null | undefined): strin
 }
 
 /**
+ * A GitHub avatar URL at a given pixel size: avatars.githubusercontent.com takes `s`, the
+ * github.com/<login>.png redirect takes `size`.
+ * @param url - Avatar URL from GitHub, or a redirect URL
+ * @param size - Pixel size to request
+ * @returns The URL with the size set (unchanged if it doesn't parse)
+ */
+export function sizedAvatarUrl(url: string, size: number): string {
+	try {
+		const parsed = new URL(url);
+		parsed.searchParams.set(parsed.hostname === "github.com" ? "size" : "s", String(size));
+		return parsed.toString();
+	} catch {
+		return url;
+	}
+}
+
+/**
  * Computes the base avatar URL (direct URL if available, otherwise redirect URL).
  * This is a helper for the common pattern in components.
  *

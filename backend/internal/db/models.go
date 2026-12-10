@@ -59,6 +59,16 @@ type Notification struct {
 	SubjectStateReason      sql.NullString
 	SubjectDraft            sql.NullBool
 	TimelineLastSeenAt      sql.NullTime
+	// AuthorAvatarURL is the subject author's avatar from SubjectRaw. List queries, which leave
+	// SubjectRaw out, select just this field of it; elsewhere it is read from SubjectRaw.
+	AuthorAvatarURL sql.NullString
+}
+
+// ViewSettings are a view's display settings, stored as JSON so new ones need no migration.
+// The zero value is the defaults, which is also what a view without stored settings has.
+type ViewSettings struct {
+	// GroupByRepository shows the view's list in one section per repository.
+	GroupByRepository bool `json:"groupByRepository,omitempty"`
 }
 
 // NotificationLabel represents a GitHub label associated with a notification's subject.

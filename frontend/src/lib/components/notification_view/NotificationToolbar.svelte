@@ -14,9 +14,7 @@
 	// You should have received a copy of the GNU Affero General Public License
 	// along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-	import { getContext } from "svelte";
 	import UnifiedSearchInput from "../shared/UnifiedSearchInput.svelte";
-	import type { NotificationPageController } from "$lib/state/types";
 	import BulkSelectionBar from "./BulkSelectionBar.svelte";
 	import type { Tag } from "$lib/api/types";
 	import type {
@@ -44,11 +42,6 @@
 
 	// Bulk selection props
 	export let tags: Tag[] = [];
-
-	const pageController = getContext<NotificationPageController>("notificationPageController");
-	// The toggle shows the saved preference, so a click always flips what it shows.
-	const groupingEnabled = pageController.stores.repositoryGroupingEnabled;
-	$: grouped = $groupingEnabled;
 
 	let unifiedSearchComponent: UnifiedSearchInputComponent | null = null;
 	let bulkSelectionBarComponent: BulkSelectionBarComponent | null = null;
@@ -140,33 +133,6 @@
 			/>
 		</div>
 	{/if}
-
-	<!-- Group by repository toggle (a global display preference, like split view) -->
-	<button
-		type="button"
-		class={`flex h-9 w-9 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 cursor-pointer ${
-			grouped
-				? "border-indigo-400/60 dark:border-indigo-500/50 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/20"
-				: "border-gray-300 dark:border-gray-800 bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200"
-		}`}
-		aria-pressed={grouped}
-		aria-label="Group by repository"
-		title={grouped ? "Show as one list (Shift+L)" : "Group by repository (Shift+L)"}
-		on:click={() => void pageController.actions.toggleRepositoryGrouping()}
-	>
-		<svg
-			class="h-4 w-4"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			aria-hidden="true"
-		>
-			<path d="M4 5h16M9 10h11M9 14h11M4 19h16" />
-		</svg>
-	</button>
 
 	<!-- Reading pane toggle button -->
 	<button

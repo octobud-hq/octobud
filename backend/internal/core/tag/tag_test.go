@@ -52,6 +52,10 @@ func TestService_ListTagsWithUnreadCounts(t *testing.T) {
 					Return(map[string][]int64{}, nil).
 					AnyTimes()
 				m.EXPECT().
+					ListViewSettings(gomock.Any(), "test-user-id").
+					Return(map[string]db.ViewSettings{}, nil).
+					AnyTimes()
+				m.EXPECT().
 					ListNotificationsFromQuery(gomock.Any(), "test-user-id", gomock.Any()).
 					Return(db.ListNotificationsFromQueryResult{Total: 5}, nil).
 					Times(2)
@@ -371,6 +375,10 @@ func TestService_DeleteTag(t *testing.T) {
 					SetViewRepositoryDefault(gomock.Any(), "test-user-id", gomock.Any(), gomock.Nil()).
 					Return(nil).
 					AnyTimes()
+				m.EXPECT().
+					SetViewSettings(gomock.Any(), "test-user-id", gomock.Any(), db.ViewSettings{}).
+					Return(nil).
+					AnyTimes()
 			},
 			expectErr: false,
 		},
@@ -384,6 +392,10 @@ func TestService_DeleteTag(t *testing.T) {
 					Return(dbError)
 				m.EXPECT().
 					SetViewRepositoryDefault(gomock.Any(), "test-user-id", gomock.Any(), gomock.Nil()).
+					Return(nil).
+					AnyTimes()
+				m.EXPECT().
+					SetViewSettings(gomock.Any(), "test-user-id", gomock.Any(), db.ViewSettings{}).
 					Return(nil).
 					AnyTimes()
 			},

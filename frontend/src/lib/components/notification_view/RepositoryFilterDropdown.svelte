@@ -212,6 +212,7 @@
 			<RepositoryUnreadBadge
 				count={$totalUnreadInCounts}
 				highlighted={highlightIndex === 0}
+				overall
 				label={`${$totalUnreadInCounts} unread across all repositories`}
 			/>
 		</button>

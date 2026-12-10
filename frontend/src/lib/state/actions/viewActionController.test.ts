@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { writable, get } from "svelte/store";
 import { tick } from "svelte";
 import { createViewActionController } from "./viewActionController";
@@ -31,6 +31,7 @@ import type { UIStore } from "../../stores/uiStateStore";
 import type { QueryStore } from "../../stores/queryStore";
 import type { ViewStore } from "../../stores/viewStore";
 import type { ControllerOptions } from "../interfaces/common";
+import { getListGroupingStore } from "../../stores/listGroupingStore";
 
 // Mock fetchViews
 vi.mock("$lib/api/views", () => ({
@@ -551,7 +552,89 @@ describe("ViewActionController", () => {
 		});
 	});
 
+	// The grouping store is a shared singleton: leave it as the next test expects to find it
+	afterEach(() => {
+		const grouping = getListGroupingStore();
+		grouping.setViewGrouping(false);
+		grouping.setPendingGrouping("sync-view", null);
+		grouping.setGroups(null);
+		vi.restoreAllMocks();
+	});
+
+	describe("syncFromData: per-view grouping", () => {
+		const data = (extra: Record<string, unknown>) =>
+			({
+				selectedViewId: "inbox",
+				initialPage: { items: [], total: 0, page: 1, pageSize: 50 },
+				initialRepositoryIds: [],
+				viewRepositoryDefaultKey: "sync-view",
+				...extra,
+			}) as any;
+
+		it("takes the view's grouping setting from the loaded data", () => {
+			const grouping = getListGroupingStore();
+
+			controller.syncFromData(data({ viewGroupByRepository: true, initialGroups: [] }));
+			expect(grouping.isEnabled()).toBe(true);
+
+			controller.syncFromData(data({ viewGroupByRepository: false, initialGroups: null }));
+			expect(grouping.isEnabled()).toBe(false);
+		});
+
+		it("remembers the section a load revealed once that load is applied", () => {
+			const grouping = getListGroupingStore();
+
+			controller.syncFromData(
+				data({
+					viewGroupByRepository: true,
+					initialGroups: [],
+					initialRevealedSection: { repositoryId: 5, shown: 12 },
+				})
+			);
+
+			expect(grouping.requestOptions("sync-view").expandedIds).toContain(5);
+			expect(grouping.groupLimit(5, "sync-view")).toBe(12);
+		});
+
+		it("keeps a grouping just changed here over a load from before, and reloads in that mode", () => {
+			const grouping = getListGroupingStore();
+			const refresh = vi.spyOn(sharedHelpers, "refresh").mockResolvedValue();
+			grouping.setPendingGrouping("sync-view", true);
+
+			controller.syncFromData(data({ viewGroupByRepository: false, initialGroups: null }));
+
+			expect(grouping.isEnabled()).toBe(true);
+			expect(refresh).toHaveBeenCalled();
+		});
+	});
+
 	describe("ensureNotificationVisible", () => {
+		it("grouped, reloads with the notification revealed when it isn't loaded, then focuses it", async () => {
+			getListGroupingStore().setGroups(
+				[{ repository: { id: 1 }, total: 9, unread: 9, collapsed: true, shown: 0 }] as never,
+				"inbox",
+				"scope"
+			);
+			notificationStore.pageData.set({ items: [], total: 0, page: 1, pageSize: 50 } as any);
+			(uiStore.splitModeEnabled as any).set(true);
+			const refresh = vi.spyOn(sharedHelpers, "refresh").mockImplementation(async () => {
+				notificationStore.pageData.set({
+					items: [
+						{ id: "1", githubId: "gh-1" },
+						{ id: "9", githubId: "gh-9" },
+					],
+					total: 2,
+					page: 1,
+					pageSize: 50,
+				} as any);
+			});
+
+			controller.ensureNotificationVisible("gh-9");
+
+			expect(refresh).toHaveBeenCalledWith({ reveal: "gh-9" });
+			await vi.waitFor(() => expect(keyboardStore.focusAt).toHaveBeenCalledWith(1));
+		});
+
 		it("does nothing when the notification is not on the current page", () => {
 			notificationStore.pageData.set({
 				items: [{ id: "1", githubId: "gh-1" }],

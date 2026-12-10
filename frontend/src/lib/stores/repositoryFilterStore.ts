@@ -80,20 +80,30 @@ export function createRepositoryFilterStore(
 
 	const selectedRepositories = derived(
 		[selectedRepositoryIds, repositoryCounts],
-		([$ids, $counts]): SelectedRepository[] =>
-			$ids.map((id) => {
-				const match = $counts.find((count) => count.repository.id === id);
-				// Only reachable before the first counts payload arrives.
-				return match
-					? toSelectedRepository(match)
-					: { id, fullName: `Repository ${id}`, ownerAvatarUrl: null };
-			})
+		([$ids, $counts]): SelectedRepository[] => resolveRepositories($ids, $counts)
+	);
+
+	// The selection the list on screen was loaded with. selectedRepositoryIds moves first, as
+	// soon as the user picks (so the selector answers right away); this one follows when the
+	// list for it arrives, so what describes the list itself (being focused on one repository)
+	// changes together with the list instead of a frame or two ahead of it.
+	const appliedRepositoryIds = writable<number[]>(normalizeRepositoryIds(initialIds));
+	const appliedRepositories = derived(
+		[appliedRepositoryIds, repositoryCounts],
+		([$ids, $counts]): SelectedRepository[] => resolveRepositories($ids, $counts)
 	);
 
 	function setSelectedRepositoryIds(ids: readonly number[]): void {
 		const next = normalizeRepositoryIds(ids);
 		if (sameRepositoryIds(next, get(selectedRepositoryIds))) return;
 		selectedRepositoryIds.set(next);
+	}
+
+	/** Record the selection the list now on screen was loaded with. */
+	function setAppliedRepositoryIds(ids: readonly number[]): void {
+		const next = normalizeRepositoryIds(ids);
+		if (sameRepositoryIds(next, get(appliedRepositoryIds))) return;
+		appliedRepositoryIds.set(next);
 	}
 
 	function setRepositoryCounts(counts: RepositoryCount[], query: string | null): void {
@@ -120,8 +130,11 @@ export function createRepositoryFilterStore(
 		unreadOutside,
 		totalUnread,
 		selectedRepositories,
+		appliedRepositoryIds: appliedRepositoryIds as Readable<number[]>,
+		appliedRepositories,
 
 		setSelectedRepositoryIds,
+		setAppliedRepositoryIds,
 		setRepositoryCounts,
 		setViewDefault,
 		openDropdown: () => dropdownOpen.set(true),
@@ -135,6 +148,19 @@ function toSelectedRepository(count: RepositoryCount): SelectedRepository {
 		fullName: count.repository.fullName || count.repository.name,
 		ownerAvatarUrl: count.repository.ownerAvatarUrl ?? null,
 	};
+}
+
+function resolveRepositories(
+	ids: readonly number[],
+	counts: readonly RepositoryCount[]
+): SelectedRepository[] {
+	return ids.map((id) => {
+		const match = counts.find((count) => count.repository.id === id);
+		// Only reachable before the first counts payload arrives.
+		return match
+			? toSelectedRepository(match)
+			: { id, fullName: `Repository ${id}`, ownerAvatarUrl: null };
+	});
 }
 
 export type RepositoryFilterStore = ReturnType<typeof createRepositoryFilterStore>;

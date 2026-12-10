@@ -23,7 +23,7 @@ import {
 	isProxyConnectionError,
 } from "./fetch";
 import { DEFAULT_VIEW_ICON } from "$lib/utils/viewIcons";
-import type { NotificationView, NotificationViewInput } from "./types";
+import type { NotificationView, NotificationViewInput, ViewSettings } from "./types";
 
 /**
  * Thrown when attempting to delete a view that still has rules attached to it.
@@ -228,4 +228,34 @@ export async function updateViewRepositoryDefault(
 
 	const payload: { repositoryIds?: number[] } = await response.json();
 	return payload.repositoryIds ?? [];
+}
+
+/**
+ * Change a view's display settings (keyed like repository defaults: a custom view id, a
+ * built-in view slug, or "tag-<tag id>"). Settings left out keep their value. Returns the
+ * settings now stored.
+ */
+export async function updateViewSettings(
+	viewKey: string,
+	update: Partial<ViewSettings>,
+	fetchImpl?: typeof fetch
+): Promise<ViewSettings> {
+	const response = await fetchWithAuth(
+		`/api/views/${encodeURIComponent(viewKey)}/settings`,
+		{
+			method: "PATCH",
+			headers: {
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify(update),
+		},
+		fetchImpl
+	);
+
+	if (!response.ok) {
+		throw await apiErrorFromResponse(response, `Failed to save view settings (${response.status})`);
+	}
+
+	const payload: { settings?: ViewSettings } = await response.json();
+	return { groupByRepository: payload.settings?.groupByRepository ?? false };
 }

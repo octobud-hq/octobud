@@ -16,11 +16,81 @@
 import { describe, it, expect } from "vitest";
 import type { Notification, RepositoryGroupSummary } from "$lib/api/types";
 import {
+	focusesOneRepository,
 	hasMoreToShow,
 	notificationInSlot,
 	pendingRefills,
+	rememberRevealedSection,
 	sectionRefillSlot,
+	showsRepositorySections,
+	takeInitialReveal,
 } from "./groupedList";
+import { getListGroupingStore } from "$lib/stores/listGroupingStore";
+
+describe("showsRepositorySections", () => {
+	it("shows sections when grouped, unless exactly one repository is selected", () => {
+		expect(showsRepositorySections(true, [])).toBe(true);
+		expect(showsRepositorySections(true, [1, 2])).toBe(true);
+		// Focused on one repository: a plain list of its notifications
+		expect(showsRepositorySections(true, [1])).toBe(false);
+		expect(showsRepositorySections(false, [])).toBe(false);
+	});
+});
+
+describe("focusesOneRepository", () => {
+	it("is the other side of showsRepositorySections while grouped", () => {
+		expect(focusesOneRepository(true, [3])).toBe(true);
+		expect(focusesOneRepository(true, [])).toBe(false);
+		expect(focusesOneRepository(true, [3, 4])).toBe(false);
+		expect(focusesOneRepository(false, [3])).toBe(false);
+	});
+});
+
+describe("rememberRevealedSection", () => {
+	it("keeps the section open and, past its usual rows, showing down to the notification", () => {
+		const grouping = getListGroupingStore();
+		grouping.setCollapsed([11], true, "reveal-deep");
+
+		rememberRevealedSection({ repositoryId: 11, shown: 12 }, "reveal-deep");
+
+		expect(grouping.requestOptions("reveal-deep")).toMatchObject({ expandedIds: [11] });
+		expect(grouping.groupLimit(11, "reveal-deep")).toBe(12);
+	});
+
+	it("gives a small section no limit, so it still shows the usual rows as it grows", () => {
+		const grouping = getListGroupingStore();
+
+		rememberRevealedSection({ repositoryId: 12, shown: 2 }, "reveal-small");
+
+		expect(grouping.requestOptions("reveal-small")).toMatchObject({ expandedIds: [12] });
+		expect(grouping.groupLimit(12, "reveal-small")).toBeUndefined();
+	});
+
+	it("never lowers a limit Show more already raised", () => {
+		const grouping = getListGroupingStore();
+		grouping.setGroupLimit(13, 25, "reveal-more");
+
+		rememberRevealedSection({ repositoryId: 13, shown: 9 }, "reveal-more");
+
+		expect(grouping.groupLimit(13, "reveal-more")).toBe(25);
+	});
+
+	it("does nothing when nothing was revealed", () => {
+		rememberRevealedSection(null, "reveal-none");
+		expect(getListGroupingStore().requestOptions("reveal-none")).toMatchObject({
+			collapsedIds: [],
+			expandedIds: [],
+		});
+	});
+});
+
+describe("takeInitialReveal", () => {
+	it("hands the page loader the opened notification once, then nothing", () => {
+		expect(takeInitialReveal("abc")).toBe("abc");
+		expect(takeInitialReveal("abc")).toBeNull();
+		expect(takeInitialReveal("def")).toBeNull();
+	});
+});
 
 describe("hasMoreToShow", () => {
 	it("is true for an expanded section with more than it loaded", () => {

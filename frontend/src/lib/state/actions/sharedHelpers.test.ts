@@ -20,6 +20,7 @@ import { createDebounceManager } from "./debounceManager";
 import { fetchNotifications, fetchRepositoryCounts } from "$lib/api/notifications";
 import { createRepositoryFilterStore } from "../../stores/repositoryFilterStore";
 import { createRepositoryPinsStore } from "../../stores/repositoryPinsStore";
+import type { NotificationPage } from "$lib/api/types";
 import type { NotificationStore } from "../../stores/notificationStore";
 import type { PaginationStore } from "../../stores/paginationStore";
 import type { QueryStore } from "../../stores/queryStore";
@@ -212,6 +213,34 @@ describe("SharedHelpers", () => {
 					filters: [],
 				},
 			});
+		});
+
+		it("records the selection the new list was loaded with once it lands", async () => {
+			const repositoryFilterStore = createRepositoryFilterStore([7]);
+			const scopedHelpers = createSharedHelpers(
+				notificationStore,
+				paginationStore,
+				queryStore,
+				options,
+				createDebounceManager(),
+				repositoryFilterStore
+			);
+			let resolveFetch: (page: NotificationPage) => void = () => {};
+			vi.mocked(fetchNotifications).mockImplementationOnce(
+				() =>
+					new Promise<NotificationPage>((resolve) => {
+						resolveFetch = resolve;
+					})
+			);
+			repositoryFilterStore.setSelectedRepositoryIds([7, 9]);
+
+			const refreshing = scopedHelpers.refresh();
+			// The list on screen is still the one for [7] until the response arrives.
+			expect(get(repositoryFilterStore.appliedRepositoryIds)).toEqual([7]);
+			resolveFetch({ items: [], total: 0, page: 1, pageSize: 30 });
+			await refreshing;
+
+			expect(get(repositoryFilterStore.appliedRepositoryIds)).toEqual([7, 9]);
 		});
 
 		it("handles API errors gracefully", async () => {

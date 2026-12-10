@@ -17,7 +17,12 @@ import { get } from "svelte/store";
 import { browser } from "$app/environment";
 import { fetchGroupedNotifications } from "$lib/api/notifications";
 import type { Notification, NotificationPage, RepositoryGroupSummary } from "$lib/api/types";
-import { getListGroupingStore, groupScope, MAX_GROUP_ITEMS } from "$lib/stores/listGroupingStore";
+import {
+	DEFAULT_GROUP_ITEMS,
+	getListGroupingStore,
+	groupScope,
+	MAX_GROUP_ITEMS,
+} from "$lib/stores/listGroupingStore";
 import { getRepositoryPinsStore } from "$lib/stores/repositoryPinsStore";
 
 /**
@@ -88,10 +93,74 @@ export interface GroupedPage {
 	groups: RepositoryGroupSummary[];
 	/** What the groups were loaded for; pass it to setGroups with them. */
 	scope: string;
+	/** The section opened to show `reveal`, if any; pass it to rememberRevealedSection. */
+	revealed: RevealedSection | null;
+}
+
+/** A section the server opened to show a notification being opened, and how far. */
+export interface RevealedSection {
+	repositoryId: number;
+	shown: number;
 }
 
 /**
- * Load a view's list grouped by repository, as one flat page plus group headers.
+ * Keep a revealed section that way in its view: open, and showing down to the notification,
+ * so the next refresh doesn't take the row away again. Call it once the list it came with is
+ * the one on screen (a superseded load must not change what is remembered).
+ */
+export function rememberRevealedSection(revealed: RevealedSection | null, viewKey: string): void {
+	if (!revealed) return;
+	const grouping = getListGroupingStore();
+	grouping.setCollapsed([revealed.repositoryId], false, viewKey);
+	// Only a reveal past the section's usual rows needs a limit; a small section must not get
+	// one below the default, or it would stay that short as it grows.
+	const usual = Math.max(
+		DEFAULT_GROUP_ITEMS,
+		grouping.groupLimit(revealed.repositoryId, viewKey) ?? 0
+	);
+	if (revealed.shown > usual) {
+		grouping.setGroupLimit(revealed.repositoryId, revealed.shown, viewKey);
+	}
+}
+
+// The page loader reveals the notification in the URL only on the first load in this window
+// (a link, a reload). Later loads keep ?id= for the open notification while the repository
+// filter, the query or the views change, and revealing it again would reopen a section the
+// user has since collapsed. Opening a notification in the app needs no reveal (its row was on
+// screen), and a desktop-notification click reveals through ensureNotificationVisible.
+let initialRevealTaken = false;
+
+/** The notification for the page loader to reveal: `id` the first time, then null. */
+export function takeInitialReveal(id: string | null): string | null {
+	if (initialRevealTaken) return null;
+	initialRevealTaken = true;
+	return id;
+}
+
+/**
+ * Whether a list grouped by repository shows repository sections. With exactly one repository
+ * selected it is focused on that repository instead: its notifications as a plain, paged list
+ * (still in compact rows, under a bar saying which repository it is focused on), rather than a
+ * single section of a few rows.
+ */
+export function showsRepositorySections(
+	groupingEnabled: boolean,
+	repositoryIds: readonly number[]
+): boolean {
+	return groupingEnabled && repositoryIds.length !== 1;
+}
+
+/** Grouped by repository and focused on one: a paged list that always uses compact rows. */
+export function focusesOneRepository(
+	groupingEnabled: boolean,
+	repositoryIds: readonly number[]
+): boolean {
+	return groupingEnabled && repositoryIds.length === 1;
+}
+
+/**
+ * Load a view's list grouped by repository, as one flat page plus group headers. `reveal` is a
+ * notification being opened: its section is opened down to it (see fetchGroupedNotifications).
  *
  * The page's items are the loaded notifications in group order, so everything built on a
  * single list (j/k, auto-advance after archive, selection, the reading pane) works unchanged.
@@ -102,10 +171,11 @@ export async function loadGroupedPage(
 	query: string,
 	repositoryIds: readonly number[],
 	viewKey: string,
-	fetchImpl?: typeof fetch
+	fetchImpl?: typeof fetch,
+	reveal: string | null = null
 ): Promise<GroupedPage> {
 	const grouping = getListGroupingStore();
-	const { collapsedIds, expandedIds, limits } = grouping.requestOptions();
+	const { collapsedIds, expandedIds, limits } = grouping.requestOptions(viewKey);
 	const pinnedIds = browser ? get(getRepositoryPinsStore().pinnedRepositoryIds) : [];
 	const scope = groupScope(query, repositoryIds);
 	// Sections keep their places across refreshes, so the section being worked in never moves;
@@ -113,10 +183,11 @@ export async function loadGroupedPage(
 	// activity order.
 	const previousOrder = grouping.onScreenOrder(viewKey, scope) ?? [];
 	const result = await fetchGroupedNotifications(
-		{ query, repositoryIds, pinnedIds, previousOrder, collapsedIds, expandedIds, limits },
+		{ query, repositoryIds, pinnedIds, previousOrder, collapsedIds, expandedIds, limits, reveal },
 		fetchImpl
 	);
 	const groups = result.groups;
+	const revealedGroup = groups.find((group) => group.repository.id === result.revealedRepositoryId);
 	const items = groups.flatMap((group) => group.notifications);
 	return {
 		page: { items, total: result.total, page: 1, pageSize: Math.max(result.total, 1) },
@@ -127,5 +198,11 @@ export async function loadGroupedPage(
 			pinned: pinnedIds.includes(summary.repository.id),
 		})),
 		scope,
+		revealed: revealedGroup
+			? {
+					repositoryId: revealedGroup.repository.id,
+					shown: revealedGroup.notifications.length,
+				}
+			: null,
 	};
 }

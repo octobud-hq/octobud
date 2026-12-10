@@ -58,6 +58,16 @@ type viewRepositoryDefaultResponse struct {
 	RepositoryIDs []int64 `json:"repositoryIds"`
 }
 
+// updateViewSettingsRequest changes some of a view's settings; omitted fields keep their value.
+type updateViewSettingsRequest struct {
+	GroupByRepository *bool `json:"groupByRepository"`
+}
+
+type viewSettingsResponse struct {
+	ViewKey  string              `json:"viewKey"`
+	Settings models.ViewSettings `json:"settings"`
+}
+
 type reorderViewsRequest struct {
 	ViewIDs []string `json:"viewIDs"`
 }
@@ -285,6 +295,52 @@ func (h *Handler) handleSetViewRepositoryDefault(w http.ResponseWriter, r *http.
 		ViewKey:       viewKey,
 		RepositoryIDs: stored,
 	})
+}
+
+// handleUpdateViewSettings changes a view's display settings. The key is a custom view id, a
+// system view slug, or "tag-<id>", as for repository defaults.
+func (h *Handler) handleUpdateViewSettings(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	userID, ok := helpers.RequireUserID(ctx, w, h.authSvc)
+	if !ok {
+		return
+	}
+
+	viewKey := chi.URLParam(r, "key")
+	if viewKey == "" {
+		helpers.WriteError(w, http.StatusBadRequest, "view key is required")
+		return
+	}
+
+	var req updateViewSettingsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		helpers.WriteError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	settings, err := h.viewSvc.UpdateViewSettings(ctx, userID, viewKey, models.ViewSettingsUpdate{
+		GroupByRepository: req.GroupByRepository,
+	})
+	if err != nil {
+		if errors.Is(err, viewcore.ErrInvalidViewKey) {
+			helpers.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if errors.Is(err, viewcore.ErrViewNotFound) {
+			helpers.WriteError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		h.logger.Error(
+			"failed to save view settings",
+			zap.String("view_key", viewKey),
+			zap.Error(err),
+		)
+		helpers.WriteError(w, http.StatusInternalServerError, "failed to save view settings")
+		return
+	}
+
+	helpers.WriteJSON(w, http.StatusOK, viewSettingsResponse{ViewKey: viewKey, Settings: settings})
 }
 
 func (h *Handler) handleDeleteView(w http.ResponseWriter, r *http.Request) {

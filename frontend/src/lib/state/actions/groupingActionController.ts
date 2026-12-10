@@ -29,6 +29,8 @@ import {
 	type ListGroupingStore,
 } from "../../stores/listGroupingStore";
 import { hasMoreToShow } from "../groupedList";
+import { updateViewSettings } from "$lib/api/views";
+import { toastStore } from "$lib/stores/toastStore";
 
 interface StoreCollection {
 	notificationStore: NotificationStore;
@@ -61,7 +63,9 @@ export function createGroupingActionController(
 	grouping: ListGroupingStore,
 	options: ControllerOptions,
 	sharedHelpers: SharedHelpers,
-	detailActions: Pick<DetailActions, "handleOpenInlineDetail">
+	detailActions: Pick<DetailActions, "handleOpenInlineDetail">,
+	/** The key the view on screen's settings are stored under (null before a view loads). */
+	currentViewKey: () => string | null = () => null
 ): GroupingActions {
 	const { notificationStore, keyboardStore, uiStore, detailStore } = stores;
 
@@ -177,18 +181,83 @@ export function createGroupingActionController(
 		}
 	}
 
-	async function toggleRepositoryGrouping(): Promise<void> {
-		grouping.setEnabled(!grouping.isEnabled());
+	// How many times each view's grouping was toggled: only the latest toggle of a view settles
+	// what it left pending, so a quick second toggle isn't undone by the first one finishing.
+	const toggleCounts = new Map<string, number>();
 
-		// Grouping has no pages. Coming from page 2+, drop ?page= so the reload starts at the
-		// top (the route loader picks the mode); otherwise a refresh is enough.
+	/**
+	 * Group the view on screen by repository, or stop. It's the view's own setting, saved with
+	 * the view: the toggle answers at once, and the list follows once it is saved.
+	 */
+	async function toggleRepositoryGrouping(): Promise<void> {
+		const grouped = !grouping.isEnabled();
+		grouping.setViewGrouping(grouped);
+		const viewKey = currentViewKey();
+		if (!viewKey) {
+			await sharedHelpers.refresh();
+			return;
+		}
+
+		const toggle = (toggleCounts.get(viewKey) ?? 0) + 1;
+		toggleCounts.set(viewKey, toggle);
+		const isLatestToggle = () => toggleCounts.get(viewKey) === toggle;
+		// The user may move to another view while the setting saves
+		const stillOnView = () => currentViewKey() === viewKey;
+
+		// Until the views are reloaded, loads of this view use the new setting (see groupingFor)
+		grouping.setPendingGrouping(viewKey, grouped);
+		try {
+			await updateViewSettings(viewKey, { groupByRepository: grouped });
+		} catch (error) {
+			console.error("Failed to save the view's grouping", error);
+			toastStore.error("Couldn't save grouping for this view");
+			if (isLatestToggle()) {
+				grouping.setPendingGrouping(viewKey, null);
+				if (stillOnView()) {
+					grouping.setViewGrouping(!grouped);
+					// A refresh while the save was in flight may have shown the list in the new mode
+					void sharedHelpers.refresh();
+				}
+			}
+			return;
+		}
+
+		try {
+			await reloadWithViews(stillOnView());
+		} catch (error) {
+			// The setting is saved; the pending value keeps this view's loads right meanwhile
+			console.error("Failed to reload after saving the view's grouping", error);
+			return;
+		}
+		if (isLatestToggle()) grouping.setPendingGrouping(viewKey, null);
+	}
+
+	/**
+	 * Reload the views (which carry the saved setting) and with them the list, in its new mode.
+	 * Grouping has no pages, and a list focused on one repository changes page size with it
+	 * (always compact rows while grouped), so coming from page 2+ the reload starts at the top.
+	 * When the user has moved to another view meanwhile, only the views are reloaded: that view
+	 * keeps its page.
+	 */
+	async function reloadWithViews(onToggledView: boolean): Promise<void> {
+		if (!onToggledView) {
+			await options.invalidateViews?.();
+			return;
+		}
 		if (typeof window !== "undefined" && options.navigateToUrl) {
 			const url = new URL(window.location.href);
 			if (url.searchParams.has("page")) {
 				url.searchParams.delete("page");
-				await options.navigateToUrl(url.pathname + url.search, { replace: true });
+				await options.navigateToUrl(url.pathname + url.search, {
+					replace: true,
+					invalidateViews: true,
+				});
 				return;
 			}
+		}
+		if (options.invalidateViews) {
+			await options.invalidateViews();
+			return;
 		}
 		await sharedHelpers.refresh();
 	}

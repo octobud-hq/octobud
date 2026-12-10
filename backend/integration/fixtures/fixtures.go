@@ -80,7 +80,12 @@ func (b *RepositoryBuilder) WithOwnerLogin(ownerLogin string) *RepositoryBuilder
 }
 
 // Build creates the repository in the database.
-func (b *RepositoryBuilder) Build(t *testing.T, ctx context.Context, store db.Store, userID string) db.Repository {
+func (b *RepositoryBuilder) Build(
+	t *testing.T,
+	ctx context.Context,
+	store db.Store,
+	userID string,
+) db.Repository {
 	t.Helper()
 
 	repo, err := store.UpsertRepository(ctx, userID, db.UpsertRepositoryParams{
@@ -110,6 +115,9 @@ type NotificationBuilder struct {
 	filtered        bool
 	snoozedUntil    sql.NullTime
 	githubUpdatedAt sql.NullTime
+	authorLogin     sql.NullString
+	authorID        sql.NullInt64
+	subjectRaw      db.NullRawMessage
 }
 
 // NewNotification creates a new notification builder with defaults.
@@ -123,6 +131,19 @@ func NewNotification(repositoryID int64) *NotificationBuilder {
 		reason:          "subscribed",
 		githubUpdatedAt: sql.NullTime{Time: time.Now().Add(-1 * time.Hour), Valid: true},
 	}
+}
+
+// WithAuthor sets the subject's author (login and GitHub user ID).
+func (b *NotificationBuilder) WithAuthor(login string, id int64) *NotificationBuilder {
+	b.authorLogin = sql.NullString{String: login, Valid: true}
+	b.authorID = sql.NullInt64{Int64: id, Valid: true}
+	return b
+}
+
+// WithSubjectRaw sets the stored subject JSON (as fetched from GitHub).
+func (b *NotificationBuilder) WithSubjectRaw(raw string) *NotificationBuilder {
+	b.subjectRaw = db.NullRawMessage{RawMessage: []byte(raw), Valid: true}
+	return b
 }
 
 // WithGithubID sets the GitHub ID.
@@ -192,7 +213,12 @@ func (b *NotificationBuilder) WithGithubUpdatedAt(t time.Time) *NotificationBuil
 }
 
 // Build creates the notification in the database.
-func (b *NotificationBuilder) Build(t *testing.T, ctx context.Context, store db.Store, userID string) db.Notification {
+func (b *NotificationBuilder) Build(
+	t *testing.T,
+	ctx context.Context,
+	store db.Store,
+	userID string,
+) db.Notification {
 	t.Helper()
 
 	// Create notification via upsert
@@ -203,6 +229,9 @@ func (b *NotificationBuilder) Build(t *testing.T, ctx context.Context, store db.
 		SubjectTitle:    b.subjectTitle,
 		Reason:          sql.NullString{String: b.reason, Valid: true},
 		GithubUpdatedAt: b.githubUpdatedAt,
+		AuthorLogin:     b.authorLogin,
+		AuthorID:        b.authorID,
+		SubjectRaw:      b.subjectRaw,
 	})
 	if err != nil {
 		t.Fatalf("Failed to create notification: %v", err)
@@ -300,7 +329,12 @@ func (b *TagBuilder) WithDescription(desc string) *TagBuilder {
 }
 
 // Build creates the tag in the database.
-func (b *TagBuilder) Build(t *testing.T, ctx context.Context, store db.Store, userID string) db.Tag {
+func (b *TagBuilder) Build(
+	t *testing.T,
+	ctx context.Context,
+	store db.Store,
+	userID string,
+) db.Tag {
 	t.Helper()
 
 	tag, err := store.UpsertTag(ctx, userID, db.UpsertTagParams{
@@ -317,7 +351,14 @@ func (b *TagBuilder) Build(t *testing.T, ctx context.Context, store db.Store, us
 }
 
 // AssignTag assigns a tag to a notification.
-func AssignTag(t *testing.T, ctx context.Context, store db.Store, userID string, tagID string, notificationID int64) {
+func AssignTag(
+	t *testing.T,
+	ctx context.Context,
+	store db.Store,
+	userID string,
+	tagID string,
+	notificationID int64,
+) {
 	t.Helper()
 
 	_, err := store.AssignTagToEntity(ctx, userID, db.AssignTagToEntityParams{

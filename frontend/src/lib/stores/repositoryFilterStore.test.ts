@@ -67,6 +67,21 @@ describe("repositoryFilterStore", () => {
 		unsubscribe();
 	});
 
+	it("keeps the applied selection (the list on screen) apart from the selector's", () => {
+		const store = createRepositoryFilterStore([2], [count(2, "org/b", 4, 1)]);
+		expect(get(store.appliedRepositoryIds)).toEqual([2]);
+
+		// Picking moves the selector right away; the list's selection waits for its list.
+		store.setSelectedRepositoryIds([]);
+		expect(get(store.appliedRepositoryIds)).toEqual([2]);
+		expect(get(store.appliedRepositories)).toEqual([
+			{ id: 2, fullName: "org/b", ownerAvatarUrl: null },
+		]);
+
+		store.setAppliedRepositoryIds([]);
+		expect(get(store.appliedRepositories)).toEqual([]);
+	});
+
 	it("setRepositoryCounts records the query the counts belong to", () => {
 		const store = createRepositoryFilterStore([5]);
 		store.setRepositoryCounts([count(5, "org/e", 0, 0)], "is:unread");

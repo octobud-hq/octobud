@@ -28,7 +28,8 @@
 	export let hasQueryFilter: boolean = false;
 
 	const pageController = getContext<NotificationPageController>("notificationPageController");
-	const { repositoryFilterOpen, page, repositoryGroups } = pageController.stores;
+	const { repositoryFilterOpen, page, repositoryGroups, repositoryGroupingEnabled } =
+		pageController.stores;
 	const { selectedRepositories, hasRepositoryFilter, unreadOutsideSelection, totalPages } =
 		pageController.derived;
 
@@ -44,6 +45,13 @@
 		: "Filter by repository (F)";
 
 	$: groupCount = $repositoryGroups?.length ?? null;
+	// Grouped lists have no pages; that spot collapses or expands every section instead (any
+	// open section: collapse them all; all collapsed: expand them all)
+	$: anySectionExpanded = $repositoryGroups?.some((group) => !group.collapsed) ?? false;
+	$: sectionsToggleLabel = anySectionExpanded ? "Collapse all sections" : "Expand all sections";
+	// Matches the page buttons it stands in for (CompactPagination)
+	const headerButtonClass =
+		"flex h-8 w-8 items-center justify-center rounded-md text-gray-600 dark:text-gray-400 transition cursor-pointer hover:text-gray-800 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40";
 
 	function handleToggle() {
 		if ($repositoryFilterOpen) {
@@ -144,7 +152,7 @@
 			{/if}
 		</span>
 
-		<!-- Grouped lists are one page: no paging. -->
+		<!-- Grouped lists are one page: no paging, but every section can be collapsed or expanded. -->
 		{#if groupCount === null}
 			<CompactPagination
 				page={$page}
@@ -152,7 +160,76 @@
 				onPrevious={() => pageController.actions.handleGoToPage($page - 1)}
 				onNext={() => pageController.actions.handleGoToPage($page + 1)}
 			/>
+		{:else if groupCount > 0}
+			<button
+				type="button"
+				class={headerButtonClass}
+				on:click={() =>
+					void pageController.actions.setAllRepositoryGroupsCollapsed(anySectionExpanded)}
+				aria-label={sectionsToggleLabel}
+				title={sectionsToggleLabel}
+			>
+				<svg
+					class="h-4 w-4"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					{#if anySectionExpanded}
+						<!-- Arrows from the bottom-left and top-right corners in toward the center:
+						     fold everything -->
+						<polyline points="4 14 10 14 10 20"></polyline>
+						<polyline points="20 10 14 10 14 4"></polyline>
+						<line x1="14" y1="10" x2="21" y2="3"></line>
+						<line x1="3" y1="21" x2="10" y2="14"></line>
+					{:else}
+						<!-- Arrows from the center out to the bottom-left and top-right corners:
+						     unfold everything -->
+						<polyline points="15 3 21 3 21 9"></polyline>
+						<polyline points="9 21 3 21 3 15"></polyline>
+						<line x1="21" y1="3" x2="14" y2="10"></line>
+						<line x1="3" y1="21" x2="10" y2="14"></line>
+					{/if}
+				</svg>
+			</button>
 		{/if}
+
+		<!-- Grouping is a setting of this view (saved with it), so it lives with the list rather
+		     than with the toolbar's global controls -->
+		<span class="h-4 w-px bg-gray-200 dark:bg-gray-800" aria-hidden="true"></span>
+		<button
+			type="button"
+			class={`flex h-8 w-8 items-center justify-center rounded-md transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 ${
+				$repositoryGroupingEnabled
+					? "text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+					: "text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+			}`}
+			aria-pressed={$repositoryGroupingEnabled}
+			aria-label="Group this view by repository"
+			title={$repositoryGroupingEnabled
+				? "Show this view as one list (Shift+L)"
+				: "Group this view by repository (Shift+L)"}
+			on:click={() => void pageController.actions.toggleRepositoryGrouping()}
+		>
+			<svg
+				class="h-4.5 w-4.5"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<!-- Lines of a list under a section's disclosure chevron -->
+				<path d="M4 2l4 4-4 4" />
+				<path d="M12 6h9M8 12h13M8 18h13" />
+			</svg>
+		</button>
 	</div>
 
 	{#if $repositoryFilterOpen}

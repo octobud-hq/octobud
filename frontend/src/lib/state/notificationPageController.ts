@@ -13,7 +13,8 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import type { NotificationPageController } from "./types";
+import { derived, get } from "svelte/store";
+import type { NotificationPageController, RepositoryFocus } from "./types";
 import type { PageData as ViewPageData } from "../../routes/views/[slug]/$types";
 import { createNotificationStore } from "../stores/notificationStore";
 import { createPaginationStore } from "../stores/paginationStore";
@@ -50,6 +51,9 @@ import { getListGroupingStore } from "../stores/listGroupingStore";
  * V2 Notification Page Controller
  * Composed architecture with separated stores and action controllers
  */
+/** How long reads must pause before the repository counts refresh (see onSoftReadSaved). */
+const REPOSITORY_COUNTS_AFTER_READ_MS = 400;
+
 export function createNotificationPageController(
 	initialData: ViewPageData,
 	options: ControllerOptions = {}
@@ -149,6 +153,9 @@ export function createNotificationPageController(
 		sharedHelpers
 	);
 
+	// Pending refresh of the repository counts after notifications were read (see below)
+	let repositoryCountsTimer: ReturnType<typeof setTimeout> | null = null;
+
 	// Create notification controller with optimistic updates (no dependencies on detailActions)
 	const notificationActions = createNotificationActionController(
 		{
@@ -162,7 +169,19 @@ export function createNotificationPageController(
 		optimisticUpdateHelpers,
 		sharedHelpers,
 		viewActions.refreshViewCounts,
-		viewActions.refreshTagCounts
+		viewActions.refreshTagCounts,
+		// Opening a notification marks it read without reloading the list. When the list is
+		// scoped to repositories, their unread counts are on screen (the focused repository's
+		// bar, the bar's hidden-unread badge), so they refresh once the read is saved, once per
+		// pause: reading through with j/k doesn't run a counts query per notification.
+		() => {
+			if (!get(repositoryFilterStore.hasRepositoryFilter)) return;
+			if (repositoryCountsTimer !== null) clearTimeout(repositoryCountsTimer);
+			repositoryCountsTimer = setTimeout(() => {
+				repositoryCountsTimer = null;
+				void sharedHelpers.refreshRepositoryCounts();
+			}, REPOSITORY_COUNTS_AFTER_READ_MS);
+		}
 	);
 
 	// Create detail controller with markRead from notificationActions (clean dependency order)
@@ -222,7 +241,8 @@ export function createNotificationPageController(
 		getListGroupingStore(),
 		options,
 		sharedHelpers,
-		detailActions
+		detailActions,
+		() => get(repositoryFilterStore.viewKey)
 	);
 
 	// Create keyboard shortcut controller with notification actions
@@ -362,6 +382,21 @@ export function createNotificationPageController(
 			// Repository filter derived
 			hasRepositoryFilter: repositoryFilterStore.hasRepositoryFilter,
 			selectedRepositories: repositoryFilterStore.selectedRepositories,
+			// Follows the list on screen (the applied selection), not the selector: picking "All
+			// repositories" must not drop the focused look before the grouped list arrives.
+			repositoryFocus: derived(
+				[
+					getListGroupingStore().enabled,
+					repositoryFilterStore.appliedRepositories,
+					repositoryFilterStore.repositoryCounts,
+				],
+				([$enabled, $applied, $counts]): RepositoryFocus | null => {
+					if (!$enabled || $applied.length !== 1) return null;
+					const repository = $applied[0];
+					const counts = $counts.find((count) => count.repository.id === repository.id);
+					return { repository, unread: counts?.unread ?? 0 };
+				}
+			),
 			hasViewDefault: repositoryFilterStore.hasViewDefault,
 			isViewDefaultSelection: repositoryFilterStore.isViewDefaultSelection,
 			unreadOutsideSelection: repositoryFilterStore.unreadOutside,

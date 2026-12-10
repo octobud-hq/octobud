@@ -51,6 +51,11 @@ type GroupedListOptions struct {
 	Expanded        map[int64]bool
 	// Limits overrides PerGroup per repository (the group's "show more" state).
 	Limits map[int64]int
+	// Reveal is the github_id of a notification being opened (from a link or a desktop
+	// notification). If it's in the list, its group is expanded and carries as many
+	// notifications as it takes to include it, up to RevealDepth.
+	Reveal      string
+	RevealDepth int
 }
 
 // RepositoryGroup is one repository's section in a grouped list.
@@ -66,6 +71,8 @@ type GroupedListResult struct {
 	Groups []RepositoryGroup
 	// Total is the number of matching notifications across all groups.
 	Total int64
+	// RevealedRepositoryID is the group that was expanded to show Reveal (0: none).
+	RevealedRepositoryID int64
 }
 
 // ListResult is the normalized output of a filtered list request.

@@ -32,62 +32,128 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
 }
 
 describe("listGroupingStore", () => {
-	it("is off by default and remembered globally", () => {
-		const storage = memoryStorage();
+	it("holds the grouping setting of the view on screen, off until a view says otherwise", () => {
+		const storage = memoryStorage({ "octobud:list:grouping": JSON.stringify({ enabled: true }) });
 		const store = createListGroupingStore(storage);
+		// The old global on/off is not carried over: grouping is each view's setting now
 		expect(store.isEnabled()).toBe(false);
 
-		store.setEnabled(true);
-
+		store.setViewGrouping(true);
 		expect(store.isEnabled()).toBe(true);
-		// Survives a reload.
-		expect(createListGroupingStore(storage).isEnabled()).toBe(true);
+		expect(get(store.enabled)).toBe(true);
+	});
+
+	it("prefers a view's grouping changed here over the views as last loaded, until cleared", () => {
+		const store = createListGroupingStore(null);
+		expect(store.groupingFor("inbox", false)).toBe(false);
+
+		store.setPendingGrouping("inbox", true);
+		expect(store.groupingFor("inbox", false)).toBe(true);
+		expect(store.groupingFor("archive", false)).toBe(false);
+
+		store.setPendingGrouping("inbox", null);
+		expect(store.groupingFor("inbox", false)).toBe(false);
 	});
 
 	it("records explicit collapse and expand choices per repository, the latest one winning", () => {
 		const store = createListGroupingStore(memoryStorage());
 
-		store.setCollapsed([7, 8], true);
-		store.setCollapsed([9], false);
-		expect(store.requestOptions()).toMatchObject({ collapsedIds: [7, 8], expandedIds: [9] });
+		store.setCollapsed([7, 8], true, "inbox");
+		store.setCollapsed([9], false, "inbox");
+		expect(store.requestOptions("inbox")).toMatchObject({ collapsedIds: [7, 8], expandedIds: [9] });
 
-		store.setCollapsed([7], false);
-		expect(store.requestOptions()).toMatchObject({ collapsedIds: [8], expandedIds: [9, 7] });
+		store.setCollapsed([7], false, "inbox");
+		expect(store.requestOptions("inbox")).toMatchObject({
+			collapsedIds: [8],
+			expandedIds: [9, 7],
+		});
 	});
 
-	it("keeps show-more limits for the session only", () => {
+	it("keeps each view's collapsed sections apart, and remembers them", () => {
 		const storage = memoryStorage();
 		const store = createListGroupingStore(storage);
-		store.setGroupLimit(7, 15);
 
-		expect(store.requestOptions().limits).toEqual({ 7: 15 });
-		expect(createListGroupingStore(storage).requestOptions().limits).toEqual({});
+		// Done with a repository's issues in one view; its pull requests still need a look
+		store.setCollapsed([7], true, "issues-view");
+
+		expect(store.requestOptions("issues-view").collapsedIds).toEqual([7]);
+		expect(store.requestOptions("prs-view").collapsedIds).toEqual([]);
+		// Survives a reload.
+		expect(createListGroupingStore(storage).requestOptions("issues-view").collapsedIds).toEqual([
+			7,
+		]);
+	});
+
+	it("applies to the view on screen when no view is given", () => {
+		const store = createListGroupingStore(null);
+		store.setGroups([], "starred", "scope");
+
+		store.setCollapsed([3], true);
+		store.setGroupLimit(4, 15);
+
+		expect(store.currentViewKey()).toBe("starred");
+		expect(store.requestOptions("starred")).toMatchObject({ collapsedIds: [3], limits: { 4: 15 } });
+		expect(store.requestOptions("inbox")).toMatchObject({ collapsedIds: [], limits: {} });
+	});
+
+	it("forgets the least recently changed views beyond its limit", () => {
+		const store = createListGroupingStore(null);
+		for (let view = 0; view < 101; view++) {
+			store.setCollapsed([1], true, `view-${view}`);
+		}
+		expect(store.requestOptions("view-0").collapsedIds).toEqual([]);
+		expect(store.requestOptions("view-1").collapsedIds).toEqual([1]);
+
+		// Changing a view again keeps it among the most recent
+		store.setCollapsed([2], true, "view-1");
+		store.setCollapsed([1], true, "view-101");
+		expect(store.requestOptions("view-1").collapsedIds).toEqual([1, 2]);
+		expect(store.requestOptions("view-2").collapsedIds).toEqual([]);
+	});
+
+	it("keeps show-more limits per view, for the session only", () => {
+		const storage = memoryStorage();
+		const store = createListGroupingStore(storage);
+		store.setGroupLimit(7, 15, "inbox");
+
+		expect(store.requestOptions("inbox").limits).toEqual({ 7: 15 });
+		expect(store.requestOptions("starred").limits).toEqual({});
+		expect(createListGroupingStore(storage).requestOptions("inbox").limits).toEqual({});
 	});
 
 	it("forgets a group's show-more limit when it is collapsed, not when expanded", () => {
 		const store = createListGroupingStore(null);
-		store.setGroupLimit(7, 15);
-		store.setGroupLimit(8, 25);
-		store.setGroupLimit(9, 15);
+		store.setGroupLimit(7, 15, "inbox");
+		store.setGroupLimit(8, 25, "inbox");
+		store.setGroupLimit(9, 15, "inbox");
+		store.setGroupLimit(7, 15, "starred");
 
-		store.setCollapsed([9], false);
-		store.setCollapsed([7, 8], true);
+		store.setCollapsed([9], false, "inbox");
+		store.setCollapsed([7, 8], true, "inbox");
 
-		expect(store.requestOptions().limits).toEqual({ 9: 15 });
-		expect(store.groupLimit(7)).toBeUndefined();
+		expect(store.requestOptions("inbox").limits).toEqual({ 9: 15 });
+		expect(store.groupLimit(7, "inbox")).toBeUndefined();
+		expect(store.groupLimit(7, "starred")).toBe(15);
 	});
 
 	it("ignores malformed stored preferences", () => {
 		const read = (value: string) =>
 			readGroupingPrefs(memoryStorage({ "octobud:list:grouping": value }));
-		expect(read(JSON.stringify({ enabled: true, collapsed: [3, "x"], expanded: [4] }))).toEqual({
-			enabled: true,
-			collapsed: [],
-			expanded: [4],
+		expect(
+			read(
+				JSON.stringify({
+					enabled: true,
+					views: { inbox: { collapsed: [3, "x"], expanded: [4] }, broken: "nope" },
+				})
+			)
+		).toEqual({ views: { inbox: { collapsed: [], expanded: [4] } } });
+		// Choices from before they were kept per view, and the old global toggle, are dropped
+		expect(read(JSON.stringify({ enabled: true, collapsed: [3], expanded: [] }))).toEqual({
+			views: {},
 		});
-		// The earlier per-view shape and garbage fall back to the defaults.
-		expect(read(JSON.stringify({ inbox: { enabled: true } })).enabled).toBe(false);
-		expect(read("not json").enabled).toBe(false);
+		// Garbage falls back to the defaults.
+		expect(read("not json")).toEqual({ views: {} });
+		expect(read("null")).toEqual({ views: {} });
 	});
 
 	it("drops header focus when its group goes away", () => {

@@ -178,6 +178,13 @@ type Store interface {
 		repositoryIDs []int64,
 	) error
 
+	// View settings (per-view display settings), keyed like view repository defaults.
+	ListViewSettings(ctx context.Context, userID string) (map[string]ViewSettings, error)
+	// GetViewSettings returns the defaults (no error) when the view has none stored.
+	GetViewSettings(ctx context.Context, userID, viewKey string) (ViewSettings, error)
+	// SetViewSettings stores a view's settings; the defaults remove its row.
+	SetViewSettings(ctx context.Context, userID, viewKey string, settings ViewSettings) error
+
 	// View methods (IDs are now UUIDs/strings)
 	GetView(ctx context.Context, userID, id string) (View, error)
 	ListViews(ctx context.Context, userID string) ([]View, error)

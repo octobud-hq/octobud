@@ -33,6 +33,31 @@ type View struct {
 	DisplayOrder int     `json:"displayOrder"`
 	// RepositoryIDs is the view's default repository selection (empty = all repositories).
 	RepositoryIDs []int64 `json:"repositoryIds,omitempty"`
+	// Settings are the view's display settings. Listing views fills them in; responses that
+	// don't load them (create, update, reorder) leave them out rather than report defaults.
+	Settings *ViewSettings `json:"settings,omitempty"`
+}
+
+// ViewSettings are a view's display settings (custom, system, and tag views alike).
+type ViewSettings struct {
+	// GroupByRepository shows the view's list in one section per repository.
+	GroupByRepository bool `json:"groupByRepository"`
+}
+
+// ViewSettingsUpdate changes some of a view's settings; nil fields keep their value.
+type ViewSettingsUpdate struct {
+	GroupByRepository *bool
+}
+
+// ViewSettingsFromDB converts stored settings to their API form.
+func ViewSettingsFromDB(settings db.ViewSettings) ViewSettings {
+	return ViewSettings{GroupByRepository: settings.GroupByRepository}
+}
+
+// ViewSettingsPtrFromDB is ViewSettingsFromDB for the optional Settings fields of views and tags.
+func ViewSettingsPtrFromDB(settings db.ViewSettings) *ViewSettings {
+	converted := ViewSettingsFromDB(settings)
+	return &converted
 }
 
 // SystemView represents a system view (inbox, everything, etc.)

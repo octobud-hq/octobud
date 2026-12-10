@@ -866,6 +866,80 @@ func (s *Store) GetViewRepositoryDefault(
 	return ids, nil
 }
 
+// ListViewSettings returns every view's stored display settings, keyed by view key. Rows
+// whose JSON cannot be decoded are skipped (the view keeps the defaults) rather than failing
+// the list.
+func (s *Store) ListViewSettings(
+	ctx context.Context,
+	userID string,
+) (map[string]db.ViewSettings, error) {
+	rows, err := db.RetryOnBusy(ctx, func() ([]ViewSetting, error) {
+		return s.q.ListViewSettings(ctx, userID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]db.ViewSettings, len(rows))
+	for _, row := range rows {
+		var settings db.ViewSettings
+		if jsonErr := json.Unmarshal([]byte(row.Settings), &settings); jsonErr != nil {
+			continue
+		}
+		result[row.ViewKey] = settings
+	}
+	return result, nil
+}
+
+// GetViewSettings returns a single view's display settings, or the defaults when none are
+// stored or the stored JSON cannot be decoded (like ListViewSettings), so the next save
+// replaces an unreadable row instead of failing on it forever.
+func (s *Store) GetViewSettings(
+	ctx context.Context,
+	userID, viewKey string,
+) (db.ViewSettings, error) {
+	row, err := db.RetryOnBusy(ctx, func() (ViewSetting, error) {
+		return s.q.GetViewSettings(ctx, GetViewSettingsParams{UserID: userID, ViewKey: viewKey})
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.ViewSettings{}, nil
+	}
+	if err != nil {
+		return db.ViewSettings{}, err
+	}
+	var settings db.ViewSettings
+	if jsonErr := json.Unmarshal([]byte(row.Settings), &settings); jsonErr != nil {
+		return db.ViewSettings{}, nil
+	}
+	return settings, nil
+}
+
+// SetViewSettings stores a view's display settings; the defaults remove its row.
+func (s *Store) SetViewSettings(
+	ctx context.Context,
+	userID, viewKey string,
+	settings db.ViewSettings,
+) error {
+	if settings == (db.ViewSettings{}) {
+		return db.RetryVoidOnBusy(ctx, func() error {
+			return s.q.DeleteViewSettings(ctx, DeleteViewSettingsParams{
+				UserID:  userID,
+				ViewKey: viewKey,
+			})
+		})
+	}
+	encoded, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	return db.RetryVoidOnBusy(ctx, func() error {
+		return s.q.UpsertViewSettings(ctx, UpsertViewSettingsParams{
+			UserID:   userID,
+			ViewKey:  viewKey,
+			Settings: string(encoded),
+		})
+	})
+}
+
 // ListViews lists all views
 func (s *Store) ListViews(ctx context.Context, userID string) ([]db.View, error) {
 	views, err := db.RetryOnBusy(ctx, func() ([]View, error) {

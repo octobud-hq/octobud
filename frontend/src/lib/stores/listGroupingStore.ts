@@ -13,24 +13,36 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import { writable, derived, get, type Readable } from "svelte/store";
+import { writable, get, type Readable } from "svelte/store";
 import { browser } from "$app/environment";
 import type { RepositoryGroupSummary } from "$lib/api/types";
 
 const GROUPING_KEY = "octobud:list:grouping";
 
+/** How many notifications a group shows before "Show more" (the API's default perGroup). */
+export const DEFAULT_GROUP_ITEMS = 5;
 /** How many more notifications "Show more" loads into a group. */
 export const GROUP_SHOW_MORE_STEP = 10;
 /** Most notifications a group loads (the API's per-group maximum). */
 export const MAX_GROUP_ITEMS = 200;
-/** Most explicit collapse/expand choices kept; the oldest are dropped beyond this. */
+/** Most explicit collapse/expand choices kept per view; the oldest are dropped beyond this. */
 const MAX_REMEMBERED_CHOICES = 300;
+/** Most views whose choices are kept; the least recently changed are dropped beyond this. */
+const MAX_REMEMBERED_VIEWS = 100;
 
-/** The grouping preference: on or off, plus the repositories the user collapsed or expanded. */
-export interface GroupingPrefs {
-	enabled: boolean;
+/** The repositories the user collapsed or expanded in one view. */
+export interface ViewSectionChoices {
 	collapsed: number[];
 	expanded: number[];
+}
+
+/**
+ * For each view, the repositories the user collapsed or expanded there. Views are keyed like
+ * the view repository defaults: a custom view by id, a tag view by "tag-<id>", a built-in view
+ * by slug. (Whether a view is grouped at all is one of its settings, stored on the server.)
+ */
+export interface GroupingPrefs {
+	views: Record<string, ViewSectionChoices>;
 }
 
 export interface GroupRequestOptions {
@@ -39,10 +51,25 @@ export interface GroupRequestOptions {
 	limits: Record<number, number>;
 }
 
-const DEFAULT_PREFS: GroupingPrefs = { enabled: false, collapsed: [], expanded: [] };
+const DEFAULT_PREFS: GroupingPrefs = { views: {} };
+const NO_CHOICES: ViewSectionChoices = { collapsed: [], expanded: [] };
 
 function isIdList(value: unknown): value is number[] {
 	return Array.isArray(value) && value.every((id) => Number.isInteger(id) && id > 0);
+}
+
+function readViews(value: unknown): Record<string, ViewSectionChoices> {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+	const views: Record<string, ViewSectionChoices> = {};
+	for (const [key, choices] of Object.entries(value as Record<string, unknown>)) {
+		if (!choices || typeof choices !== "object") continue;
+		const { collapsed, expanded } = choices as Partial<ViewSectionChoices>;
+		views[key] = {
+			collapsed: isIdList(collapsed) ? collapsed : [],
+			expanded: isIdList(expanded) ? expanded : [],
+		};
+	}
+	return views;
 }
 
 /** Read stored preferences, falling back to the defaults for anything malformed. */
@@ -51,25 +78,26 @@ export function readGroupingPrefs(storage: Pick<Storage, "getItem">): GroupingPr
 		const raw = storage.getItem(GROUPING_KEY);
 		if (!raw) return { ...DEFAULT_PREFS };
 		const parsed = JSON.parse(raw) as Partial<GroupingPrefs> | null;
-		if (!parsed || typeof parsed !== "object" || typeof parsed.enabled !== "boolean") {
+		if (!parsed || typeof parsed !== "object") {
 			return { ...DEFAULT_PREFS };
 		}
-		return {
-			enabled: parsed.enabled,
-			collapsed: isIdList(parsed.collapsed) ? parsed.collapsed : [],
-			expanded: isIdList(parsed.expanded) ? parsed.expanded : [],
-		};
+		// Choices from before they were kept per view (top-level collapsed/expanded) are dropped,
+		// and so is the global on/off from before grouping was a per-view setting
+		return { views: readViews(parsed.views) };
 	} catch {
 		return { ...DEFAULT_PREFS };
 	}
 }
 
 /**
- * "Group by repository" preferences. Like split view, grouping is a global, per-browser
- * display preference: it follows you across views, while the view and the repository
- * selection decide what the list contains. A repository you collapse stays collapsed in every
- * view; how far a group was expanded with "Show more" lasts until it is collapsed, for the
- * session only.
+ * "Group by repository" state. Whether a view is grouped is one of the view's settings, stored
+ * on the server with the view (a PR view grouped, the inbox a flat list); `enabled` is the
+ * setting of the view on screen. What a section shows is progress through one list, so it is
+ * kept per view in this browser: a repository collapsed in one view stays expanded in another,
+ * and how far a group was expanded with "Show more" lasts until it is collapsed, for the session
+ * only. A view opened with an ad-hoc query shares its view's setting and choices. (Pins say
+ * which repositories matter, not where you are in a list, and are global: see
+ * repositoryPinsStore.)
  *
  * `groups` holds the section headers of the list on screen (null when it is not grouped).
  * In grouped mode j/k move through each section's header, its rows and its "Show more"
@@ -86,7 +114,22 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 	const focusedShowMoreId = writable<number | null>(null);
 	let groupsViewKey: string | null = null;
 	let groupsScope: string | null = null;
-	const limits = new Map<number, number>();
+	// Show-more limits by view, then by repository (this session only)
+	const limits = new Map<string, Map<number, number>>();
+
+	/** The view whose groups are on screen: what collapse and Show more apply to by default. */
+	function currentViewKey(): string {
+		return groupsViewKey ?? "";
+	}
+
+	function viewLimits(viewKey: string): Map<number, number> {
+		let forView = limits.get(viewKey);
+		if (!forView) {
+			forView = new Map();
+			limits.set(viewKey, forView);
+		}
+		return forView;
+	}
 
 	if (storage) {
 		prefs.subscribe((value) => {
@@ -98,49 +141,91 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 		});
 	}
 
+	// The grouping setting of the view on screen, and settings changed here that the views the
+	// route loader reads (the server's copy) may not show yet
+	const enabled = writable(false);
+	const pendingGrouping = new Map<string, boolean>();
+
+	/** Whether the view on screen is grouped by repository. */
 	function isEnabled(): boolean {
-		return get(prefs).enabled;
+		return get(enabled);
 	}
 
-	function setEnabled(enabled: boolean): void {
-		prefs.update((current) => ({ ...current, enabled }));
+	/** Record the grouping setting of the view now on screen. */
+	function setViewGrouping(grouped: boolean): void {
+		enabled.set(grouped);
 	}
 
 	/**
-	 * Record explicit collapse or expand choices, which override the server's default.
-	 * Collapsing also forgets how far "Show more" expanded the group, so it comes back with its
-	 * newest few: collapse and expand is how a long section gets short again.
+	 * A view's grouping setting: `stored` (from the view, as loaded), unless it was just changed
+	 * here and the views haven't been reloaded since.
 	 */
-	function setCollapsed(repositoryIds: readonly number[], collapsed: boolean): void {
+	function groupingFor(viewKey: string, stored: boolean): boolean {
+		return pendingGrouping.get(viewKey) ?? stored;
+	}
+
+	/** Mark a view's grouping as changed here (null: the views loaded since show it). */
+	function setPendingGrouping(viewKey: string, grouped: boolean | null): void {
+		if (grouped === null) pendingGrouping.delete(viewKey);
+		else pendingGrouping.set(viewKey, grouped);
+	}
+
+	/**
+	 * Record explicit collapse or expand choices in a view (by default the one on screen), which
+	 * override the server's default there. Collapsing also forgets how far "Show more" expanded
+	 * the group, so it comes back with its newest few: collapse and expand is how a long section
+	 * gets short again.
+	 */
+	function setCollapsed(
+		repositoryIds: readonly number[],
+		collapsed: boolean,
+		viewKey: string = currentViewKey()
+	): void {
 		const changed = new Set(repositoryIds);
 		if (collapsed) {
-			for (const id of changed) limits.delete(id);
+			const forView = limits.get(viewKey);
+			for (const id of changed) forView?.delete(id);
 		}
 		prefs.update((current) => {
+			const choices = current.views[viewKey] ?? NO_CHOICES;
 			const without = (ids: number[]) => ids.filter((id) => !changed.has(id));
 			// Keep only the most recent choices, so the lists (sent with every grouped request)
 			// stay bounded however many repositories get collapsed or expanded over time.
 			const recent = (ids: number[]) => ids.slice(-MAX_REMEMBERED_CHOICES);
-			return {
-				...current,
+			const updated: ViewSectionChoices = {
 				collapsed: recent(
-					collapsed ? [...without(current.collapsed), ...changed] : without(current.collapsed)
+					collapsed ? [...without(choices.collapsed), ...changed] : without(choices.collapsed)
 				),
 				expanded: recent(
-					collapsed ? without(current.expanded) : [...without(current.expanded), ...changed]
+					collapsed ? without(choices.expanded) : [...without(choices.expanded), ...changed]
 				),
+			};
+			// The view just changed moves to the end; the least recently changed views beyond
+			// the limit are forgotten (views get deleted, and tags renamed into new keys).
+			const views = Object.entries(current.views).filter(([key]) => key !== viewKey);
+			views.push([viewKey, updated]);
+			return {
+				...current,
+				views: Object.fromEntries(views.slice(-MAX_REMEMBERED_VIEWS)),
 			};
 		});
 	}
 
-	/** Load `count` notifications into a group from now on (this session). */
-	function setGroupLimit(repositoryId: number, count: number): void {
-		limits.set(repositoryId, count);
+	/** Load `count` notifications into a group from now on (this session), in a view. */
+	function setGroupLimit(
+		repositoryId: number,
+		count: number,
+		viewKey: string = currentViewKey()
+	): void {
+		viewLimits(viewKey).set(repositoryId, count);
 	}
 
-	/** The limit requested for a group with "Show more", if any. */
-	function groupLimit(repositoryId: number): number | undefined {
-		return limits.get(repositoryId);
+	/** The limit requested for a group with "Show more" in a view, if any. */
+	function groupLimit(
+		repositoryId: number,
+		viewKey: string = currentViewKey()
+	): number | undefined {
+		return limits.get(viewKey)?.get(repositoryId);
 	}
 
 	/**
@@ -188,19 +273,20 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 		return current.filter((group) => !group.pinned).map((group) => group.repository.id);
 	}
 
-	function requestOptions(): GroupRequestOptions {
-		const current = get(prefs);
+	/** What a grouped request for a view sends: its collapse choices and Show-more limits. */
+	function requestOptions(viewKey: string = currentViewKey()): GroupRequestOptions {
+		const choices = get(prefs).views[viewKey] ?? NO_CHOICES;
 		return {
-			collapsedIds: current.collapsed,
-			expandedIds: current.expanded,
-			limits: Object.fromEntries(limits),
+			collapsedIds: choices.collapsed,
+			expandedIds: choices.expanded,
+			limits: Object.fromEntries(limits.get(viewKey) ?? []),
 		};
 	}
 
 	return {
 		groups: groups as Readable<RepositoryGroupSummary[] | null>,
-		/** The saved preference, which the toolbar toggle reflects. */
-		enabled: derived(prefs, ($prefs) => $prefs.enabled) as Readable<boolean>,
+		/** The grouping setting of the view on screen, which the toolbar toggle reflects. */
+		enabled: enabled as Readable<boolean>,
 		focusedGroupId: focusedGroupId as Readable<number | null>,
 		focusedShowMoreId: focusedShowMoreId as Readable<number | null>,
 		focusGroupHeader,
@@ -208,11 +294,14 @@ export function createListGroupingStore(storage: Storage | null = browser ? loca
 		setGroups,
 		onScreenOrder,
 		isEnabled,
-		setEnabled,
+		setViewGrouping,
+		groupingFor,
+		setPendingGrouping,
 		setCollapsed,
 		setGroupLimit,
 		groupLimit,
 		requestOptions,
+		currentViewKey,
 	};
 }
 

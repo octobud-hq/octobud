@@ -135,6 +135,8 @@ type listRepositoryCountsResponse struct {
 type listGroupedNotificationsResponse struct {
 	Groups []models.RepositoryGroup `json:"groups"`
 	Total  int64                    `json:"total"`
+	// RevealedRepositoryID is the group expanded to show the requested reveal, if any.
+	RevealedRepositoryID *int64 `json:"revealedRepositoryId,omitempty"`
 }
 
 type notificationDetailResponse struct {

@@ -190,8 +190,10 @@ const (
 //
 // Query parameters: query, repos (repository filter), includeSubject, pinned (repository IDs
 // ordered first), order (the groups' current on-screen order, kept across refreshes),
-// collapsed / expanded (explicit per-group choices), perGroup, defaultExpanded, and limits
-// ("<repositoryId>:<count>,..." for groups showing more than perGroup).
+// collapsed / expanded (explicit per-group choices), perGroup, defaultExpanded, limits
+// ("<repositoryId>:<count>,..." for groups showing more than perGroup), and reveal (the
+// github_id of a notification being opened: its group is expanded down to it, and
+// revealedRepositoryId in the response says which group that was).
 func (h *Handler) handleListGroupedNotifications(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID, ok := helpers.RequireUserID(ctx, w, h.authSvc)
@@ -211,6 +213,8 @@ func (h *Handler) handleListGroupedNotifications(w http.ResponseWriter, r *http.
 		Collapsed:       repositoryIDSet(parseRepositoryIDs(params.Get("collapsed"))),
 		Expanded:        repositoryIDSet(parseRepositoryIDs(params.Get("expanded"))),
 		Limits:          parseGroupLimits(params.Get("limits")),
+		Reveal:          strings.TrimSpace(params.Get("reveal")),
+		RevealDepth:     maxGroupItems,
 	}
 
 	result, err := h.notifications.ListRepositoryGroups(ctx, userID, opts)
@@ -228,10 +232,11 @@ func (h *Handler) handleListGroupedNotifications(w http.ResponseWriter, r *http.
 		return
 	}
 
-	helpers.WriteJSON(w, http.StatusOK, listGroupedNotificationsResponse{
-		Groups: result.Groups,
-		Total:  result.Total,
-	})
+	response := listGroupedNotificationsResponse{Groups: result.Groups, Total: result.Total}
+	if result.RevealedRepositoryID != 0 {
+		response.RevealedRepositoryID = &result.RevealedRepositoryID
+	}
+	helpers.WriteJSON(w, http.StatusOK, response)
 }
 
 // boundedInt parses a positive integer parameter, falling back to def when it is missing or

@@ -146,3 +146,18 @@ func (mr *MockViewServiceMockRecorder) UpdateView(ctx, userID, viewID, name, des
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateView", reflect.TypeOf((*MockViewService)(nil).UpdateView), ctx, userID, viewID, name, description, icon, isDefault, queryStr, repositoryIDs)
 }
+
+// UpdateViewSettings mocks base method.
+func (m *MockViewService) UpdateViewSettings(ctx context.Context, userID, viewKey string, update models.ViewSettingsUpdate) (models.ViewSettings, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateViewSettings", ctx, userID, viewKey, update)
+	ret0, _ := ret[0].(models.ViewSettings)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateViewSettings indicates an expected call of UpdateViewSettings.
+func (mr *MockViewServiceMockRecorder) UpdateViewSettings(ctx, userID, viewKey, update any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateViewSettings", reflect.TypeOf((*MockViewService)(nil).UpdateViewSettings), ctx, userID, viewKey, update)
+}

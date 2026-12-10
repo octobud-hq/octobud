@@ -30,9 +30,9 @@
 	import { resolveNotificationHtmlUrl } from "$lib/utils/githubUrls";
 	import SnoozeDropdown from "$lib/components/shared/SnoozeDropdown.svelte";
 	import TagDropdown from "$lib/components/shared/TagDropdown.svelte";
+	import AuthorAvatar from "./AuthorAvatar.svelte";
 	import type { NotificationPageController } from "$lib/state/types";
 	import { formatSnoozeMessage, formatSnoozeShort } from "$lib/utils/snoozeFormat";
-	import { getRedirectAvatarUrl } from "$lib/utils/avatar";
 	import { currentTime } from "$lib/stores/timeStore";
 	import { getNotificationSettingsStore } from "$lib/stores/notificationSettings";
 	import type { SnoozeDropdownComponent, TagDropdownComponent } from "$lib/types/components";
@@ -306,15 +306,16 @@
 
 	// Compact (single-line) density: one global display setting for every list.
 	$: compact = alwaysCompact || $compactRows;
-	$: actionButtonSize = compact ? "h-7 w-7" : "h-10 w-10";
-	$: actionIconSize = compact ? "h-4 w-4" : "h-5 w-5";
+	// Compact rows keep the regular icons and nearly the regular button width, but shorter
+	// buttons: the pill (32px + 1px padding each side = 34px) stays inside the 38px row
+	$: actionButtonSize = compact ? "h-8 w-9" : "h-10 w-10";
+	const actionIconSize = "h-5 w-5";
+	$: actionGroupPadding = compact ? "p-px" : "p-0.5";
 	$: repoShortName = repoLabel.split("/").pop() || repoLabel;
-	// Compact rows show the author's avatar (a small size of the github.com/<login>.png redirect;
-	// bots have none) and fall back to the initial if it fails to load.
+	// Rows show the author's avatar (AuthorAvatar): before the title in compact rows, before
+	// the author's name in regular ones
 	$: authorLogin = notification.authorLogin ?? null;
-	$: authorAvatarUrl = compact ? getRedirectAvatarUrl(authorLogin) : null;
-	let avatarFailedFor: string | null = null;
-	$: avatarFailed = avatarFailedFor !== null && avatarFailedFor === authorAvatarUrl;
+	$: authorAvatarUrl = notification.authorAvatarUrl ?? null;
 	// Time left on an active snooze ("6d"); recomputed as the clock ticks.
 	$: snoozeShort =
 		compact && notification.snoozedUntil && $currentTime
@@ -424,7 +425,7 @@
 	<div
 		bind:this={rootElement}
 		data-notification-key={notification.githubId ?? notification.id}
-		class={`group relative flex min-w-0 flex-1 cursor-pointer border ${compact ? "items-center gap-2 rounded-md px-2 py-1.5" : "gap-2.5 rounded-lg px-2.5 py-2"} transition ${baseBackground} ${hoverBackground} focus-visible:outline-none ${focusBorderClass}`}
+		class={`group relative flex min-w-0 flex-1 cursor-pointer border ${compact ? "items-center gap-2 rounded-md px-2 py-2" : "gap-2.5 rounded-lg px-2.5 py-2"} transition ${baseBackground} ${hoverBackground} focus-visible:outline-none ${focusBorderClass}`}
 		role="button"
 		tabindex="0"
 		aria-label={`Open details for ${notification.subjectTitle}`}
@@ -449,25 +450,7 @@
 				<!-- Author avatar. Subjects without an author (CI runs, releases) skip it, so their
 				     title starts right after the type icon. -->
 				{#if authorLogin}
-					<span
-						class="flex h-4 w-4 flex-shrink-0 items-center justify-center overflow-hidden rounded-full text-[9px] font-semibold uppercase {iconOpacity} {!authorAvatarUrl ||
-						avatarFailed
-							? 'bg-gray-300 text-gray-700 dark:bg-gray-700 dark:text-gray-200'
-							: ''}"
-						title={`by ${authorLogin}`}
-					>
-						{#if authorAvatarUrl && !avatarFailed}
-							<img
-								src={`${authorAvatarUrl}?size=40`}
-								alt=""
-								class="h-4 w-4"
-								loading="lazy"
-								on:error={() => (avatarFailedFor = authorAvatarUrl)}
-							/>
-						{:else}
-							{authorLogin.charAt(0)}
-						{/if}
-					</span>
+					<AuthorAvatar login={authorLogin} avatarUrl={authorAvatarUrl} extraClass={iconOpacity} />
 				{/if}
 				<span
 					class={`min-w-0 flex-1 truncate text-sm ${titleFontWeight} ${titleColor}`}
@@ -669,10 +652,16 @@
 							#{notification.subjectNumber}
 						</span>
 					{/if}
-					{#if notification?.authorLogin}
-						<span class="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-600">
-							<span>by</span>
-							<span class="text-gray-600 dark:text-gray-500">{notification.authorLogin}</span>
+					{#if authorLogin}
+						<!-- The avatar stands in for "by" (its tooltip says it); a little extra room on
+						     either side sets the author apart from the badges around it -->
+						<span class="mx-1 flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-600">
+							<AuthorAvatar
+								login={authorLogin}
+								avatarUrl={authorAvatarUrl}
+								extraClass={iconOpacity}
+							/>
+							<span class="text-gray-600 dark:text-gray-500">{authorLogin}</span>
 						</span>
 					{/if}
 					<span class={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${reasonTagClass}`}>
@@ -778,7 +767,9 @@
 					? 'opacity-0 group-hover:opacity-100'
 					: 'invisible opacity-0 pointer-events-none'}"
 		>
-			<div class="{buttonGroupBg} rounded-full p-0.5 flex items-center gap-0.5 shadow-lg">
+			<div
+				class="{buttonGroupBg} rounded-full {actionGroupPadding} flex items-center gap-0.5 shadow-lg"
+			>
 				{#if subjectLink}
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 					<a

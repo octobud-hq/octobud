@@ -822,6 +822,24 @@ export function registerListShortcuts(context: CommandContext): () => void {
 				}
 			}
 		} else if (event.key === "Enter" || key === " " || key === "spacebar") {
+			// Shift+Enter focuses the list on the focused section's repository when grouped;
+			// declined otherwise, and then it's Enter as before. A section header or "Show more"
+			// j/k moved to has DOM focus (they're buttons), and buttons don't act on Shift+Enter
+			// themselves.
+			const onSectionControl =
+				(active?.hasAttribute("data-group-header") ||
+					active?.hasAttribute("data-group-show-more")) ??
+				false;
+			if (
+				event.key === "Enter" &&
+				event.shiftKey &&
+				!event.repeat &&
+				(onSectionControl || !isInteractiveElement(active)) &&
+				executeCommand("focusRepositoryGroup", context)
+			) {
+				consumeEvent(event);
+				return;
+			}
 			// When detail is open, Enter/Space must not close it — use Escape.
 			// Space is also intercepted earlier (line 220) for detail scrolling.
 			if (detailOpen) {

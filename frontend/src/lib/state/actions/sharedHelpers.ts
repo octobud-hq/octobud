@@ -24,11 +24,17 @@ import type { RepositoryPinsStore } from "../../stores/repositoryPinsStore";
 import type { ControllerOptions } from "../interfaces/common";
 import type { DebounceManager } from "./debounceManager";
 import { getListGroupingStore } from "$lib/stores/listGroupingStore";
-import { loadGroupedPage } from "../groupedList";
-import { listPageSize } from "../listPageSize";
+import {
+	focusesOneRepository,
+	loadGroupedPage,
+	rememberRevealedSection,
+	showsRepositorySections,
+} from "../groupedList";
+import { COMPACT_PAGE_SIZE, listPageSize } from "../listPageSize";
 
 export interface SharedHelpers {
-	refresh: () => Promise<void>;
+	/** Reload the list; `reveal` opens the section of a notification being opened (grouped). */
+	refresh: (options?: { reveal?: string }) => Promise<void>;
 	/**
 	 * Record that the list was just replaced another way (a route load after an action or a
 	 * navigation), so any refresh already in flight drops its now-older result.
@@ -68,7 +74,7 @@ export function createSharedHelpers(
 	/**
 	 * Refresh notifications from API
 	 */
-	async function refresh(): Promise<void> {
+	async function refresh(refreshOptions: { reveal?: string } = {}): Promise<void> {
 		const generation = ++listGeneration;
 		const isLatest = () => generation === listGeneration;
 		paginationStore.setLoading(true);
@@ -82,24 +88,31 @@ export function createSharedHelpers(
 			// A view grouped by repository refreshes its groups instead of the current page.
 			const grouping = getListGroupingStore();
 			const viewKey = repositoryFilterStore ? get(repositoryFilterStore.viewKey) : null;
-			if (grouping.isEnabled()) {
-				const { page, groups, scope } = await loadGroupedPage(
+			if (showsRepositorySections(grouping.isEnabled(), repositoryIds)) {
+				const { page, groups, scope, revealed } = await loadGroupedPage(
 					currentQuery ?? "",
 					repositoryIds,
-					viewKey ?? ""
+					viewKey ?? "",
+					undefined,
+					refreshOptions.reveal ?? null
 				);
 				if (!isLatest()) return;
+				rememberRevealedSection(revealed, viewKey ?? "");
 				notificationStore.setPageData(page);
 				paginationStore.setTotal(page.total);
 				paginationStore.setPageSize(page.pageSize);
 				grouping.setGroups(groups, viewKey, scope);
+				repositoryFilterStore?.setAppliedRepositoryIds(repositoryIds);
 				options.onAfterRefresh?.();
 				return;
 			}
 
 			const response = await fetchNotifications({
 				page: currentPage,
-				pageSize: listPageSize(),
+				// Focused on one repository, rows are always compact: compact-sized pages
+				pageSize: focusesOneRepository(grouping.isEnabled(), repositoryIds)
+					? COMPACT_PAGE_SIZE
+					: listPageSize(),
 				...(repositoryIds.length > 0 ? { repositoryIds } : {}),
 				filters: {
 					query: currentQuery || undefined,
@@ -112,6 +125,7 @@ export function createSharedHelpers(
 			paginationStore.setTotal(response.total);
 			paginationStore.setPageSize(response.pageSize);
 			grouping.setGroups(null);
+			repositoryFilterStore?.setAppliedRepositoryIds(repositoryIds);
 			options.onAfterRefresh?.();
 		} catch (error) {
 			console.error("Failed to refresh notifications", error);
